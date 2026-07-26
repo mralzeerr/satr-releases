@@ -19,6 +19,7 @@ const state = {
   usage: { input: 0, output: 0, cacheCreate: 0, cacheRead: 0, cost: 0, requests: 0 },
   lastTurn: null,          // آخر رد: { model, input, output, cost }
   crashReports: false,     // تقارير الأعطال — لا تُرسل إلا بموافقة صريحة
+  liveWrite: true,         // كتابة حية: مشاهدة كود المساعد وهو يُكتب مباشرة في المحرر
 };
 
 // التقاط أخطاء الواجهة غير المعالجة → تقرير عطل مجهول عبر جسر IPC (إن وافق المستخدم)
@@ -285,6 +286,7 @@ const I18N = {
     setFos: 'تنسيق تلقائي عند الحفظ (Prettier)',
     setGhost: 'إكمال ذكي أثناء الكتابة 👻',
     setLearn: 'وضع التعلّم 🎓',
+    setLive: 'كتابة حية للكود أثناء عمل المساعد ✍️',
     changeKey: 'تغيير المفتاح',
     versionLbl: 'الإصدار',
     welcomeHome: '👋 مرحبًا بك في سطر',
@@ -512,6 +514,7 @@ const I18N = {
     setFos: 'Format on save (Prettier)',
     setGhost: 'AI autocomplete 👻',
     setLearn: 'Learning mode 🎓',
+    setLive: 'Live code typing while the assistant works ✍️',
     changeKey: 'Change key',
     versionLbl: 'Version',
     welcomeHome: '👋 Welcome to Satr',
@@ -821,6 +824,7 @@ async function boot() {
   state.crashReports = cfg.crashReports === true;
   state.crashAsked = !!cfg.crashAsked;
   state.formatOnSave = cfg.formatOnSave !== false;
+  state.liveWrite = cfg.liveWrite !== false;
   state.seenTour = !!cfg.seenTour;
   state.recents = cfg.recentFolders || [];
   updateLearnBtn();
@@ -1086,7 +1090,7 @@ async function openFile(filePath, name) {
   state.openFiles.set(filePath, { model, name, saved: true });
   model.onDidChangeContent(() => {
     const f = state.openFiles.get(filePath);
-    if (f && f.saved) {
+    if (f && !f.applyingLive && f.saved) {
       f.saved = false;
       renderTabs();
     }
@@ -1167,7 +1171,7 @@ function closeFile(path) {
 async function saveActiveFile() {
   if (!state.activeFile) return;
   const f = state.openFiles.get(state.activeFile);
-  if (!f) return;
+  if (!f || f.applyingLive) return; // لا حفظ أثناء الكتابة الحية — المحتوى لم يكتمل بعد
   if (state.formatOnSave) await formatActive();
   const content = f.model.getValue();
   const res = await window.api.writeFile(state.activeFile, content);
@@ -1200,6 +1204,7 @@ async function openSettings() {
   document.getElementById('set-fos').checked = state.formatOnSave;
   document.getElementById('set-ghost').checked = state.ghost;
   document.getElementById('set-learn').checked = state.learnMode;
+  document.getElementById('set-live').checked = state.liveWrite;
   document.getElementById('set-crash').checked = state.crashReports;
   const info = await window.api.getInfo();
   document.getElementById('set-about').textContent =
@@ -1238,6 +1243,10 @@ document.getElementById('set-learn').addEventListener('change', async (e) => {
   state.learnMode = e.target.checked;
   updateLearnBtn();
   await window.api.setConfig({ learnMode: state.learnMode });
+});
+document.getElementById('set-live').addEventListener('change', async (e) => {
+  state.liveWrite = e.target.checked;
+  await window.api.setConfig({ liveWrite: state.liveWrite });
 });
 document.getElementById('set-crash').addEventListener('change', async (e) => {
   state.crashReports = e.target.checked;
@@ -1305,8 +1314,106 @@ document.addEventListener('click', (e) => {
   }
 });
 
+// ============================================================
+//  الكتابة الحية — مشاهدة كود المساعد وهو يُكتب مباشرة في المحرر
+// ============================================================
+const liveAnims = new Map(); // path -> Promise الرسم الجاري لهذا الملف (تسلسل لكل ملف)
+
+// طول البادئة المشتركة بين نصين
+function commonPrefixLen(a, b) {
+  const n = Math.min(a.length, b.length);
+  let i = 0;
+  while (i < n && a.charCodeAt(i) === b.charCodeAt(i)) i++;
+  return i;
+}
+// طول اللاحقة المشتركة دون تجاوز البادئة (stop = طول البادئة)
+function commonSuffixLen(a, b, stop) {
+  const max = Math.min(a.length, b.length) - stop;
+  let i = 0;
+  while (i < max && a.charCodeAt(a.length - 1 - i) === b.charCodeAt(b.length - 1 - i)) i++;
+  return i;
+}
+
+// فتح ملف في المحرر بمحتوى محدد دون قراءته من القرص (نبدأ الرسم من نسخة "قبل")
+function openFileWithContent(filePath, content) {
+  const model = monaco.editor.createModel(content, langFromPath(filePath));
+  state.openFiles.set(filePath, { model, name: baseName(filePath), saved: true });
+  model.onDidChangeContent(() => {
+    const f = state.openFiles.get(filePath);
+    if (f && !f.applyingLive && f.saved) {
+      f.saved = false;
+      renderTabs();
+    }
+  });
+  renderTabs();
+}
+
+// تحويل محتوى المحرر من before إلى after بتأثير كتابة حية أمام المستخدم
+async function liveAnimate(filePath, before, after) {
+  if (!monaco) return;
+  if (!state.openFiles.has(filePath)) openFileWithContent(filePath, before);
+  const f = state.openFiles.get(filePath);
+  const model = f.model;
+  activateFile(filePath);
+  f.applyingLive = true;
+  if (monacoEditor) monacoEditor.updateOptions({ readOnly: true }); // منع الكتابة اليدوية أثناء الرسم
+  try {
+    if (model.getValue() !== before) model.setValue(before);
+    // نكتب الجزء المختلف فقط — البادئة واللاحقة المشتركتان تبقيان كما هما
+    const P = commonPrefixLen(before, after);
+    const S = commonSuffixLen(before, after, P);
+    const oldMidLen = before.length - S - P;
+    const newMid = after.slice(P, after.length - S);
+    if (oldMidLen > 0) {
+      model.applyEdits([{
+        range: monaco.Range.fromPositions(model.getPositionAt(P), model.getPositionAt(P + oldMidLen)),
+        text: '',
+      }]);
+    }
+    if (newMid.length > 150000) {
+      model.setValue(after); // ملف ضخم جدًا — عرض فوري يكفي
+    } else if (newMid.length) {
+      // سرعة متكيفة: نحو 60 حرفًا لكل إطار وبحد أقصى ~140 إطارًا (ثانيتان تقريبًا)
+      const frames = Math.max(10, Math.min(140, Math.ceil(newMid.length / 60)));
+      const step = Math.max(1, Math.ceil(newMid.length / frames));
+      for (let off = P; off < P + newMid.length; off += step) {
+        if (!state.openFiles.has(filePath) || model.isDisposed()) return; // أُغلق التبويب أثناء الرسم
+        const chunk = newMid.slice(off - P, off - P + step);
+        const pos = model.getPositionAt(off);
+        model.applyEdits([{ range: monaco.Range.fromPositions(pos, pos), text: chunk, forceMoveMarkers: true }]);
+        if (monacoEditor && state.activeFile === filePath) {
+          monacoEditor.revealPositionInCenterIfOutsideViewport(
+            model.getPositionAt(Math.min(off + chunk.length, after.length))
+          );
+        }
+        await new Promise((r) => setTimeout(r, 16)); // ~60 إطارًا في الثانية
+      }
+    }
+    if (!model.isDisposed() && model.getValue() !== after) model.setValue(after);
+  } finally {
+    f.applyingLive = false;
+    if (state.openFiles.has(filePath)) { f.saved = true; renderTabs(); }
+    if (monacoEditor) monacoEditor.updateOptions({ readOnly: false });
+    updateGutter(filePath);
+  }
+}
+
+// إدخال رسم جديد في الطابور — تعديلات متتابعة على نفس الملف تنتظر بعضها
+function queueLiveEdit(filePath, before, after) {
+  const prev = liveAnims.get(filePath) || Promise.resolve();
+  const p = prev.then(() => liveAnimate(filePath, before, after)).catch(() => {});
+  liveAnims.set(filePath, p);
+  p.then(() => {
+    if (liveAnims.get(filePath) === p) {
+      liveAnims.delete(filePath);
+      reloadIfOpen(filePath); // ضمان التطابق النهائي مع القرص
+    }
+  });
+}
+
 // إعادة تحميل ملف مفتوح إن غيّره الوكيل من القرص
 async function reloadIfOpen(filePath) {
+  if (liveAnims.has(filePath)) return; // الرسم الحي يتكفل بتحديث المحتوى
   if (state.openFiles.has(filePath)) {
     const res = await window.api.readFile(filePath);
     if (res.ok) {
@@ -2139,6 +2246,12 @@ async function sendMessage() {
       onAborted: () => { showThinking(false); streamEl = null; addAiText('⏹ ' + t('stopped')); },
       onToolUse: (name, input) => { showThinking(false); lastToolChip = addToolChip(name, input); showThinking(true); },
       onEdit: (d) => {
+        // كتابة حية: فتح الملف ومشاهدة التعديل وهو يُكتب مباشرة في المحرر
+        if (state.liveWrite) {
+          queueLiveEdit(d.path, d.before, d.after);
+        } else if (!state.openFiles.has(d.path)) {
+          openFile(d.path, baseName(d.path));
+        }
         // شريحة الأداة تصبح قابلة للنقر لعرض الفروقات
         const chip = lastToolChip;
         if (!chip) return;
@@ -3360,7 +3473,7 @@ const PRETTIER_PARSER = {
 async function formatActive() {
   if (!state.activeFile) return false;
   const f = state.openFiles.get(state.activeFile);
-  if (!f) return false;
+  if (!f || f.applyingLive) return false;
   const ext = state.activeFile.split('.').pop().toLowerCase();
   const parser = PRETTIER_PARSER[ext];
   if (!parser) return false;
