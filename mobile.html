@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:;"
+    />
+    <title>📱 معاينة الموبايل — سطر</title>
+    <link rel="stylesheet" href="node_modules/@fontsource/ibm-plex-sans-arabic/400.css" />
+    <link rel="stylesheet" href="node_modules/@fontsource/ibm-plex-sans-arabic/500.css" />
+    <link rel="stylesheet" href="node_modules/@fontsource/ibm-plex-sans-arabic/600.css" />
+    <link rel="stylesheet" href="node_modules/@fontsource/ibm-plex-sans-arabic/700.css" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body class="mobile-win">
+    <!-- شريط الأدوات: الجهاز + تدوير + تحديث -->
+    <div class="mwin-head">
+      <select id="m-device" title="الجهاز"></select>
+      <button class="icon-btn" id="m-rotate" title="تدوير الشاشة">🔃</button>
+      <button class="icon-btn" id="m-reload" title="تحديث">🔄</button>
+    </div>
+    <!-- شريط العنوان -->
+    <div class="mwin-url-row">
+      <input
+        id="m-url"
+        type="text"
+        dir="ltr"
+        spellcheck="false"
+        autocomplete="off"
+        placeholder="http://localhost:3000"
+      />
+      <button class="icon-btn" id="m-go" title="انتقال">↵</button>
+    </div>
+    <!-- المسرح: إطار الهاتف -->
+    <div class="mwin-stage" id="m-stage">
+      <div class="phone-frame" id="m-frame">
+        <div class="phone-notch" id="m-notch"></div>
+        <webview id="m-webview" src="about:blank" allowpopups></webview>
+      </div>
+    </div>
+    <script src="mobile.js"></script>
+  </body>
+</html>
