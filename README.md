@@ -1,39 +1,58 @@
 <div align="center">
 
-<img src="docs/logo.svg" width="110" alt="شعار سطر — Satr logo">
+<img src="docs/logo.svg" width="120" alt="شعار سطر">
 
-# سطر (Satr)
+# سطر (Satr) — أول وكيل برمجي عربي 🏆
 
-**أول وكيل برمجي عربي — تكتب أو تتكلم بالعربية، وهو يبني التطبيق كاملًا ويصلح أخطاءه بنفسه.**
+### اكتب سطرًا واحدًا بالعربية… واحصل على تطبيق كامل يعمل
 
-*The first Arabic-native AI coding agent.*
+**ليس محرر أكواد يقترح أسطرًا — بل وكيل ذكي يبني تطبيقك من الفكرة إلى التشغيل:**
+ينشئ الملفات، يشغّل الأوامر، وإذا ظهر خطأ **يقرأه ويصلحه بنفسه** ثم يكمل.
 
-[![أحدث إصدار](https://img.shields.io/github/v/release/mralzeerr/satr-releases?label=%D8%A3%D8%AD%D8%AF%D8%AB%20%D8%A5%D8%B5%D8%AF%D8%A7%D8%B1&color=7c8cff)](https://github.com/mralzeerr/satr-releases/releases/latest)
-[![التحميلات](https://img.shields.io/github/downloads/mralzeerr/satr-releases/total?label=%D8%AA%D8%AD%D9%85%D9%8A%D9%84%D8%A7%D8%AA&color=c792ea)](https://github.com/mralzeerr/satr-releases/releases)
+[![أحدث إصدار](https://img.shields.io/github/v/release/mralzeerr/satr-releases?label=%D8%A3%D8%AD%D8%AF%D8%AB%20%D8%A5%D8%B5%D8%AF%D8%A7%D8%B1&color=7c8cff&style=for-the-badge)](https://github.com/mralzeerr/satr-releases/releases/latest)
+[![التحميلات](https://img.shields.io/github/downloads/mralzeerr/satr-releases/total?label=%D8%AA%D8%AD%D9%85%D9%8A%D9%84%D8%A7%D8%AA&color=c792ea&style=for-the-badge)](https://github.com/mralzeerr/satr-releases/releases)
 
-[⬇️ تحميل لويندوز](https://github.com/mralzeerr/satr-releases/releases/latest) · [🌐 الموقع](https://mralzeerr.github.io/satr-releases/) · [🐞 أبلغ عن مشكلة](https://github.com/mralzeerr/satr-releases/issues/new)
+## [⬇️ حمّل مجانًا لويندوز](https://github.com/mralzeerr/satr-releases/releases/latest) &nbsp;·&nbsp; [🌐 الموقع الرسمي](https://mralzeerr.github.io/satr-releases/) &nbsp;·&nbsp; [🐞 أبلغ عن مشكلة](https://github.com/mralzeerr/satr-releases/issues/new)
 
 </div>
 
 ---
 
-## التحميل والبدء
+## ⚡ لماذا سطر؟ مميزات لا تجدها مجتمعة في أي محرر آخر
 
-1. حمّل [أحدث إصدار](https://github.com/mralzeerr/satr-releases/releases/latest): `Satr-Setup-x.x.x.exe` (مثبّت) أو `Satr-x.x.x-portable.exe` (محمول).
-2. عند أول تشغيل أدخل مفتاح [Anthropic API](https://console.anthropic.com) — أو ابدأ **مجانًا** بمفتاح [OpenRouter](https://openrouter.ai/keys) (تسجيل بلا بطاقة). المفاتيح تُحفظ **مشفرة على جهازك** ولا تغادره.
-3. افتح مجلدًا أو اختر قالبًا، واطلب بالعربية. انتهى.
+| | الميزة | التفاصيل |
+|---|---|---|
+| 🤖 | **وكيل ذاتي الإصلاح** | ينشئ ويعدّل ويشغّل — يقرأ أخطاء الطرفية ويعالجها بنفسه حتى يعمل تطبيقك |
+| 🎙️ | **إدخال صوتي بلهجتك** | قل «أبغى متجرًا إلكترونيًا» بالخليجي أو المصري — **حصري عالميًا** |
+| 🎓 | **وضع التعلّم** | يشرح كل خطوة بالعربية كأنه معلم خاص — **حصري عالميًا** |
+| 🎁 | **موديلات مجانية** | 3 موديلات قوية بلا بطاقة بنكية — ابدأ بـ 0 دولار |
+| 👑 | **Fable 5 حصريًا** | أقوى موديل برمجي بالعربية — لا يقدمه أحد سوانا |
+| 🖥️ | **معاينة حية + طرفية حقيقية** | تبويبات متعددة وعمليات خلفية ومعاينة تلقائية |
+| 🧰 | **قوالب عربية RTL** | بذوق عربي أصيل — لا ترجمة قوالب أجنبية |
+| ⏪ | **نقاط استرجاع** | لقطة قبل كل مهمة وتراجع بضغطة |
+| 🔀 | **تكامل Git كامل** | حالة، فروقات، فروع، إيداعات — بواجهة عربية |
+| 🔐 | **خصوصية تامة** | مفاتيحك مشفرة على جهازك ولا تغادره أبدًا |
+| ⬆️ | **تحديث تلقائي** | كل إصدار جديد يثبّت نفسه بلا تدخل |
 
-> **⚠️ تحذير SmartScreen؟** طبيعي ومؤقت — الإصدارات الحالية غير موقّعة رقميًا بعد (الشهادة قيد الإجراء). اضغط **More info** ثم **Run anyway**.
+## 🧠 8 موديلات ذكاء اصطناعي — من الأقوى إلى المجاني
 
-## المزايا
+**أساسية:** Fable 5 👑 · Opus 4.8 · Sonnet 5 · Haiku 4.5 · Kimi K3
+**🎁 مجانية تمامًا:** Nemotron Ultra (سياق مليون توكن!) · Laguna M.1 · GPT-OSS 20B
 
-- 🤖 **وكيل ذاتي الإصلاح** — ينشئ ويعدّل ويشغّل، ويقرأ أخطاء الطرفية ويعالجها بنفسه
-- 🎙️ **إدخال صوتي بلهجتك** — خليجية، مصرية، شامية
-- 🎓 **وضع التعلّم** — يشرح كل خطوة بالعربية كأنه معلم
-- 🧠 **8 موديلات ذكاء اصطناعي** — منها 3 مجانية بلا بطاقة بنكية
-- 🖥️ **معاينة حية + طرفية حقيقية** و 🔀 **تكامل Git كامل** و ⏪ **نقاط استرجاع**
-- ⬆️ **تحديث تلقائي** مع كل إصدار جديد
+## 🚀 ابدأ في 3 خطوات
+
+1. **حمّل وثبّت** — [أحدث إصدار](https://github.com/mralzeerr/satr-releases/releases/latest): مثبّت `Satr-Setup` أو نسخة محمولة
+2. **أدخل مفتاحك** — أو ابدأ **مجانًا** بمفتاح [OpenRouter](https://openrouter.ai/keys) بلا بطاقة بنكية
+3. **اطلب بالعربية** — اكتب أو تكلّم… وشاهد تطبيقك يُبنى أمامك
+
+> **⚠️ تحذير SmartScreen؟** طبيعي ومؤقت (شهادة التوقيع قيد الإجراء) — اضغط **More info** ثم **Run anyway**. [الشرح الكامل هنا](https://mralzeerr.github.io/satr-releases/download.html)
 
 ---
 
-هذا المستودع مخصص **للتحميلات والإصدارات والبلاغات** فقط. التطبيق مجاني التحميل، وجميع الحقوق محفوظة © 2026.
+<div align="center">
+
+**يكفي سطر واحد منك — والوكيل يكتب آلاف الأسطر 🤍**
+
+تحميل مجاني · صُنع بفخر من العالم العربي · جميع الحقوق محفوظة © 2026
+
+</div>
