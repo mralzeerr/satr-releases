@@ -1,7 +1,7 @@
 {
   "name": "satr",
   "productName": "Satr",
-  "version": "1.7.0",
+  "version": "1.7.3",
   "description": "سطر (Satr) — وكيل برمجي عربي يبني تطبيقاتك بالكامل بالذكاء الاصطناعي",
   "main": "main.js",
   "scripts": {
@@ -15,7 +15,7 @@
     "publish": {
       "provider": "github",
       "owner": "mralzeerr",
-      "repo": "satr-editor"
+      "repo": "satr-releases"
     },
     "directories": {
       "output": "dist"
@@ -54,7 +54,8 @@
     }
   },
   "author": "aetiger",
-  "license": "MIT",
+  "license": "UNLICENSED",
+  "private": true,
   "devDependencies": {
     "electron": "^33.0.0",
     "electron-builder": "^26.15.3"

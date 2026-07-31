@@ -60,10 +60,12 @@ window.addEventListener("unhandledrejection", (e) => {
 const PRICING = {
   fable: { in: 10, out: 50 },
   mythos: { in: 10, out: 50 },
+  "opus-5": { in: 5, out: 25 },
   "opus-4-8": { in: 5, out: 25 },
   "opus-4-7": { in: 5, out: 25 },
   "opus-4-6": { in: 5, out: 25 },
   "opus-4-5": { in: 5, out: 25 },
+  "opus-3": { in: 15, out: 75 },
   sonnet: { in: 3, out: 15 },
   haiku: { in: 1, out: 5 },
   kimi: { in: 3, out: 15 },
@@ -117,6 +119,12 @@ const I18N = {
     emptyFolder: "المجلد فارغ",
     tokens: "توكن",
     errorPrefix: "⚠️ حدث خطأ: ",
+    errFixTitle: "حلول مقترحة — اختر خطوة للمتابعة:",
+    errRetry: "🔄 إعادة المحاولة",
+    errSwitch: "تبديل والمتابعة",
+    errFixKey: "🔑 تحديث المفتاح",
+    errContinue: "▶️ متابعة العمل",
+    errTokenOut: "⚠️ توقف الرد لبلوغ حد التوكنات — يمكنك متابعة العمل من حيث توقف.",
     checking: "جارٍ التحقق من المفتاح...",
     verified: "✓ تم التحقق بنجاح",
     enterKey: "الرجاء إدخال المفتاح.",
@@ -213,6 +221,10 @@ const I18N = {
     fixErrorAsk: "حلّل سبب الخطأ وأصلحه ثم أعد المحاولة.",
     copyCode: "نسخ",
     copiedCode: "✓ تم النسخ",
+    ctxCut: "قص",
+    ctxCopy: "نسخ",
+    ctxPaste: "لصق",
+    ctxSelectAll: "تحديد الكل",
     attachedImg: "صورة مرفقة",
     stopped: "تم إيقاف المهمة.",
     learnOn: "🎓 وضع التعلّم مفعّل — سأشرح لك كل خطوة كمعلّم.",
@@ -370,6 +382,12 @@ const I18N = {
     emptyFolder: "Folder is empty",
     tokens: "tokens",
     errorPrefix: "⚠️ Error: ",
+    errFixTitle: "Suggested fixes — pick one to continue:",
+    errRetry: "🔄 Retry",
+    errSwitch: "Switch & continue",
+    errFixKey: "🔑 Update key",
+    errContinue: "▶️ Continue work",
+    errTokenOut: "⚠️ The reply stopped at the token limit — you can continue where it left off.",
     checking: "Verifying the key...",
     verified: "✓ Verified successfully",
     enterKey: "Please enter the key.",
@@ -467,6 +485,10 @@ const I18N = {
     fixErrorAsk: "Analyze the cause and fix it, then retry.",
     copyCode: "Copy",
     copiedCode: "✓ Copied",
+    ctxCut: "Cut",
+    ctxCopy: "Copy",
+    ctxPaste: "Paste",
+    ctxSelectAll: "Select all",
     attachedImg: "Attached image",
     stopped: "Task stopped.",
     learnOn: "🎓 Learning mode on — I will explain each step like a tutor.",
@@ -1395,7 +1417,7 @@ document.getElementById("set-report").addEventListener("click", async () => {
   const body = encodeURIComponent(
     `**وصف المشكلة / الاقتراح:**\n\n\n**خطوات إعادة الإنتاج (إن وجدت):**\n\n\n---\nSatr ${info.version} · Electron ${info.electron} · ${window.api.platform}`,
   );
-  window.api.openExternal(`https://github.com/mralzeerr/satr-editor/issues/new?body=${body}`);
+  window.api.openExternal(`https://github.com/mralzeerr/satr-releases/issues/new?body=${body}`);
 });
 document.getElementById("set-key").addEventListener("click", () => {
   closeSettings();
@@ -2137,8 +2159,14 @@ window.addEventListener("blur", hideCtxMenu);
 function showCtxMenu(x, y, items) {
   ctxMenu.innerHTML = "";
   for (const it of items) {
+    if (it.sep) {
+      const sep = document.createElement("div");
+      sep.className = "ctx-sep";
+      ctxMenu.appendChild(sep);
+      continue;
+    }
     const row = document.createElement("div");
-    row.className = "ctx-item" + (it.danger ? " danger" : "");
+    row.className = "ctx-item" + (it.danger ? " danger" : "") + (it.disabled ? " disabled" : "");
     row.textContent = it.label;
     row.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -2242,6 +2270,156 @@ document.getElementById("btn-new-folder").addEventListener("click", () => {
   if (state.workspace) createFolderIn(state.workspace);
 });
 document.getElementById("btn-refresh-tree").addEventListener("click", () => refreshTree());
+
+// ============================================================
+//  قائمة زر يمين للتحرير (قص / نسخ / لصق) في حقول النص
+// ============================================================
+// Electron لا يعرض قائمة سياق افتراضية، فنبنيها بأنفسنا فوق ctx-menu
+function insertTextAtCursor(input, text) {
+  const s = input.selectionStart ?? input.value.length;
+  const e = input.selectionEnd ?? input.value.length;
+  input.setRangeText(text, s, e, "end");
+  input.focus();
+  // حدث input حتى تعمل المعالجات المرتبطة (توسيع تلقائي، إكمال @...)
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+function copyInputSelection(input, cut) {
+  const s = input.selectionStart;
+  const e = input.selectionEnd;
+  if (s == null || s === e) return;
+  navigator.clipboard.writeText(input.value.slice(s, e)).catch(() => {});
+  if (cut) {
+    input.setRangeText("", s, e, "start");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  input.focus();
+}
+
+// لصق ذكي: في صندوق الدردشة نلتقط الصور أولًا (مثل اللصق بالكيبورد تمامًا)
+async function pasteFromClipboard(input, allowImages) {
+  if (allowImages) {
+    try {
+      const items = await navigator.clipboard.read();
+      let gotImage = false;
+      for (const item of items) {
+        const imgType = item.types.find((ty) => ty.startsWith("image/"));
+        if (imgType) {
+          const blob = await item.getType(imgType);
+          addPendingImage(new File([blob], "clipboard.png", { type: imgType }));
+          gotImage = true;
+        }
+      }
+      if (gotImage) {
+        input.focus();
+        return;
+      }
+      for (const item of items) {
+        if (item.types.includes("text/plain")) {
+          const blob = await item.getType("text/plain");
+          insertTextAtCursor(input, await blob.text());
+          return;
+        }
+      }
+    } catch {
+      // نكمل للمسار الأبسط أدناه
+    }
+  }
+  try {
+    const text = await navigator.clipboard.readText();
+    if (text) insertTextAtCursor(input, text);
+  } catch {}
+}
+
+function editCtxItems(input, opts = {}) {
+  const hasSel =
+    input.selectionStart != null &&
+    input.selectionEnd != null &&
+    input.selectionStart !== input.selectionEnd;
+  const isPassword = input.type === "password"; // لا نسخ/قص من حقول كلمات السر
+  return [
+    {
+      label: t("ctxCut"),
+      disabled: !hasSel || isPassword,
+      action: () => copyInputSelection(input, true),
+    },
+    {
+      label: t("ctxCopy"),
+      disabled: !hasSel || isPassword,
+      action: () => copyInputSelection(input, false),
+    },
+    { label: t("ctxPaste"), action: () => pasteFromClipboard(input, !!opts.images) },
+    { sep: true },
+    { label: t("ctxSelectAll"), disabled: !input.value, action: () => input.select() },
+  ];
+}
+
+function attachEditMenu(input, opts = {}) {
+  input.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    showCtxMenu(e.clientX, e.clientY, editCtxItems(input, opts));
+  });
+}
+
+// كل حقول النص في التطبيق تحصل على القائمة نفسها
+for (const id of [
+  "chat-input",
+  "terminal-input",
+  "git-commit-msg",
+  "search-input",
+  "replace-input",
+  "modal-input",
+  "inline-edit-input",
+  "api-key",
+  "preview-url",
+  "newproj-name",
+  "palette-input",
+]) {
+  const node = document.getElementById(id);
+  if (node) attachEditMenu(node, { images: id === "chat-input" });
+}
+
+// ============================================================
+//  النسخ من ردود المساعد: قائمة زر يمين + دعم Ctrl+C للتحديد
+// ============================================================
+el.chatLog.addEventListener("contextmenu", (e) => {
+  e.preventDefault();
+  e.stopPropagation();
+  const selText = String(window.getSelection() || "");
+  showCtxMenu(e.clientX, e.clientY, [
+    {
+      label: t("ctxCopy"),
+      disabled: !selText,
+      action: () => navigator.clipboard.writeText(selText).catch(() => {}),
+    },
+    { sep: true },
+    {
+      label: t("ctxSelectAll"),
+      action: () => {
+        const range = document.createRange();
+        range.selectNodeContents(el.chatLog);
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+      },
+    },
+  ]);
+});
+
+// شبكة أمان للكيبورد: نسخ التحديد النصي العادي (رسائل المحادثة مثلًا) بـ Ctrl+C.
+// حقول الإدخال ومحرر Monaco والطرفية لها معالجاتها الأصيلة فلا نتدخل فيها.
+window.addEventListener(
+  "keydown",
+  (e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== "c") return;
+    const a = document.activeElement;
+    if (a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA")) return;
+    const selText = String(window.getSelection() || "");
+    if (selText) navigator.clipboard.writeText(selText).catch(() => {});
+  },
+  true,
+);
 
 // ============================================================
 //  الدردشة والوكيل — عرض Markdown مع تلوين الأكواد
@@ -2557,7 +2735,7 @@ async function sendMessage() {
 
   hideMentionPop();
   el.chatInput.value = "";
-  el.chatInput.style.height = "auto";
+  el.chatInput.style.height = chatInputManualH ? chatInputManualH + "px" : "auto";
   const images = pendingImages.slice();
   pendingImages = [];
   renderAttachStrip();
@@ -2584,12 +2762,21 @@ async function sendMessage() {
   // نقطة استرجاع جديدة لهذه المهمة — تُسجَّل فيها الملفات قبل تعديلها
   await window.api.ckptBegin((text || t("attachedImg")).slice(0, 60));
 
+  await runAgentTurn();
+}
+
+// تشغيل دور الوكيل على السجل الحالي — قابل لإعادة الاستدعاء من بطاقة الحلول
+// (إعادة المحاولة / تبديل الموديل / متابعة العمل) دون رسالة مستخدم جديدة
+async function runAgentTurn() {
+  if (state.running) return;
+  clearErrorCard();
   setRunning(true);
   showThinking(true);
   agentAbort = new AbortController();
 
-  // مجمّع استهلاك هذا الرد
+  // مجمّع استهلاك هذا الرد + نص آخر خطأ (لبطاقة الحلول)
   const turn = { input: 0, output: 0, cost: 0, model: "" };
+  let turnError = "";
 
   // عنصر الرسالة المتدفقة الحالي
   let streamEl = null;
@@ -2706,6 +2893,7 @@ async function sendMessage() {
       },
       onError: (err) => {
         showThinking(false);
+        turnError = err;
         // الموديلات المجانية: رسائل ودّية لأخطائها الشائعة (ازدحام الحد المجاني أو المزود المنبع، اختفاء الموديل)
         if (isFreeModel(state.model) && TRANSIENT_ERROR_RE.test(err))
           return addAiText(t("freeRateLimit"));
@@ -2729,7 +2917,139 @@ async function sendMessage() {
 
   if (result.messages) state.history = result.messages;
   await saveSession();
+
+  // بطاقة الحلول تحت تنويه الخطأ: خطأ API / نفاذ حد الخطوات / نفاذ التوكنات
+  if (result.error) {
+    showErrorCard(turnError);
+  } else if (result.maxed) {
+    showContinueCard();
+  } else if (result.done && result.stopReason === "max_tokens") {
+    addAiText(t("errTokenOut"));
+    showContinueCard();
+  }
+
   el.chatInput.focus();
+}
+
+// ============================================================
+//  بطاقة حلول الأخطاء: تظهر تحت تنويه الخطأ بخيارات عملية
+//  (إعادة المحاولة / تبديل الموديل / تحديث المفتاح / متابعة العمل)
+// ============================================================
+let errCardEl = null;
+function clearErrorCard() {
+  if (errCardEl) {
+    errCardEl.remove();
+    errCardEl = null;
+  }
+}
+
+function makeErrCard() {
+  clearErrorCard();
+  const card = document.createElement("div");
+  card.className = "err-card";
+  const title = document.createElement("div");
+  title.className = "err-card-title";
+  title.textContent = t("errFixTitle");
+  card.appendChild(title);
+  const actions = document.createElement("div");
+  actions.className = "err-card-actions";
+  card.appendChild(actions);
+  el.chatLog.appendChild(card);
+  errCardEl = card;
+  scrollChat();
+  return actions;
+}
+
+// تبديل الموديل برمجيًا (من بطاقة الحلول) ثم استئناف العمل
+async function switchModelAndResume(id) {
+  state.model = id;
+  el.modelSelect.value = id;
+  await window.api.setConfig({ model: id });
+  updateModelBadge();
+  renderModelRates();
+  flashModelBadge();
+  if (!(await ensureModelKey())) return; // ينتظر المستخدم لإدخال مفتاح المزوّد الجديد
+  clearErrorCard();
+  runAgentTurn();
+}
+
+function showErrorCard(errText) {
+  const actions = makeErrCard();
+
+  // 1) إعادة المحاولة — السجل محفوظ فيُستأنف العمل من حيث توقف
+  const retry = document.createElement("button");
+  retry.className = "err-btn primary";
+  retry.textContent = t("errRetry");
+  retry.addEventListener("click", () => {
+    clearErrorCard();
+    runAgentTurn();
+  });
+  actions.appendChild(retry);
+
+  // 2) تبديل الموديل والمتابعة بنفس السجل
+  const swWrap = document.createElement("div");
+  swWrap.className = "err-switch";
+  const sel = document.createElement("select");
+  sel.className = "err-model-select";
+  for (const m of MODELS) {
+    if (m.id === state.model) continue;
+    const opt = document.createElement("option");
+    opt.value = m.id;
+    opt.textContent = (m.free ? "🎁 " : "") + m.label;
+    sel.appendChild(opt);
+  }
+  const sw = document.createElement("button");
+  sw.className = "err-btn";
+  sw.textContent = "🔀 " + t("errSwitch");
+  sw.addEventListener("click", () => switchModelAndResume(sel.value));
+  swWrap.appendChild(sel);
+  swWrap.appendChild(sw);
+  actions.appendChild(swWrap);
+
+  // 3) خطأ مفتاح/صلاحية/رصيد → زر تحديث مفتاح المزوّد الحالي
+  const authErr = /HTTP (401|403)|invalid.*(key|api)|authentication|credit balance|insufficient/i.test(
+    errText || "",
+  );
+  if (authErr) {
+    const fix = document.createElement("button");
+    fix.className = "err-btn";
+    fix.textContent = t("errFixKey");
+    fix.addEventListener("click", async () => {
+      const provider = providerOf(state.model);
+      if (provider === "moonshot") {
+        if (await promptMoonshotKey()) {
+          clearErrorCard();
+          runAgentTurn();
+        }
+      } else if (provider === "openrouter") {
+        if (await promptOpenrouterKey()) {
+          clearErrorCard();
+          runAgentTurn();
+        }
+      } else {
+        // مفتاح Anthropic: نعرض شاشة الإعداد — تبقى البطاقة ليعيد المحاولة بعد الحفظ
+        el.setup.style.display = "flex";
+        el.apiKey.value = "";
+        el.saveKey.disabled = false;
+        el.setupStatus.textContent = "";
+      }
+    });
+    actions.appendChild(fix);
+  }
+}
+
+// بطاقة متابعة: بعد نفاذ حد الخطوات أو حد التوكنات — تدفع "أكمل" وتستأنف
+function showContinueCard() {
+  const actions = makeErrCard();
+  const cont = document.createElement("button");
+  cont.className = "err-btn primary";
+  cont.textContent = t("errContinue");
+  cont.addEventListener("click", () => {
+    clearErrorCard();
+    state.history.push({ role: "user", content: "أكمل من حيث توقفت." });
+    runAgentTurn();
+  });
+  actions.appendChild(cont);
 }
 let lastToolChip = null;
 let agentAbort = null;
@@ -3303,6 +3623,7 @@ function renderRecents() {
 // ============================================================
 const layoutState = {};
 let layoutSaveTimer = null;
+let chatInputManualH = 0; // ارتفاع يدوي لصندوق الإدخال (0 = توسيع تلقائي)
 
 function persistLayout() {
   clearTimeout(layoutSaveTimer);
@@ -3365,11 +3686,59 @@ function initSplitters(saved) {
       previewPanel.style.width = saved.prevW + "px";
       previewPanel.style.flex = "0 0 auto";
     }
+    if (saved.chatInputH) {
+      chatInputManualH = saved.chatInputH;
+      el.chatInput.style.maxHeight = saved.chatInputH + "px";
+      el.chatInput.style.height = saved.chatInputH + "px";
+    }
   }
   makeSplitter("split-chat", chat, "width", rtl, 260, 640, "chatW");
   makeSplitter("split-side", sidebar, "width", rtlOpp, 160, 480, "sideW");
   makeSplitter("split-term", termPanel, "height", () => -1, 100, 500, "termH");
   makeSplitter("split-preview", previewPanel, "width", rtlOpp, 220, 1000, "prevW");
+}
+
+// ============================================================
+//  مقبض توسيع صندوق الإدخال — سحب لأعلى يكبّر، نقرة مزدوجة ترجع للتلقائي
+// ============================================================
+const chatResizeHandle = document.getElementById("chat-resize-handle");
+if (chatResizeHandle) {
+  chatResizeHandle.addEventListener("mousedown", (e) => {
+    e.preventDefault();
+    const startY = e.clientY;
+    const startH = el.chatInput.getBoundingClientRect().height || 40;
+    const maxH = Math.max(200, Math.floor(window.innerHeight * 0.55));
+    chatResizeHandle.classList.add("dragging");
+    document.body.style.cursor = "ns-resize";
+    document.body.style.userSelect = "none";
+    const onMove = (ev) => {
+      // السحب لأعلى (فرق سالب في clientY) يعني صندوقًا أطول
+      const h = Math.max(40, Math.min(maxH, startH + (startY - ev.clientY)));
+      chatInputManualH = h;
+      layoutState.chatInputH = h;
+      el.chatInput.style.maxHeight = h + "px";
+      el.chatInput.style.height = h + "px";
+    };
+    const onUp = () => {
+      document.removeEventListener("mousemove", onMove);
+      document.removeEventListener("mouseup", onUp);
+      chatResizeHandle.classList.remove("dragging");
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+      persistLayout();
+    };
+    document.addEventListener("mousemove", onMove);
+    document.addEventListener("mouseup", onUp);
+  });
+  // نقرة مزدوجة: العودة للتوسيع التلقائي (حتى 140px كالسابق)
+  chatResizeHandle.addEventListener("dblclick", () => {
+    chatInputManualH = 0;
+    delete layoutState.chatInputH;
+    el.chatInput.style.maxHeight = "";
+    el.chatInput.style.height = "auto";
+    el.chatInput.style.height = Math.min(el.chatInput.scrollHeight, 140) + "px";
+    persistLayout();
+  });
 }
 
 el.sendBtn.addEventListener("click", () => {
@@ -3389,8 +3758,9 @@ el.chatInput.addEventListener("keydown", (e) => {
   }
 });
 
-// توسيع تلقائي لحقل الإدخال
+// توسيع تلقائي لحقل الإدخال — يتوقف عند اختيار المستخدم ارتفاعًا يدويًا بالمقبض
 el.chatInput.addEventListener("input", () => {
+  if (chatInputManualH) return;
   el.chatInput.style.height = "auto";
   el.chatInput.style.height = Math.min(el.chatInput.scrollHeight, 140) + "px";
 });

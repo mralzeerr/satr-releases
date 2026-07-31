@@ -1,21 +1,47 @@
-MIT License
+سطر (Satr) — رخصة برمجيات مملوكة
+Satr — Proprietary Software License
 
-Copyright (c) 2026 mralzeerr (Satr — سطر)
+حقوق النشر © 2026 aetiger. جميع الحقوق محفوظة.
+Copyright © 2026 aetiger. All rights reserved.
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+---
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+بالعربية:
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+هذا البرنامج ("سطر") وشيفرته المصدرية ملكية خاصة لصاحبه.
+
+يُسمح لك بـ:
+1. تحميل التطبيق وتثبيته واستخدامه مجانًا على أجهزتك الشخصية.
+2. استخدام التطبيق لبناء مشاريعك وتطبيقاتك — وما تبنيه به ملك لك بالكامل.
+
+لا يُسمح لك بـ:
+1. نسخ الشيفرة المصدرية أو تعديلها أو إعادة توزيعها.
+2. بيع التطبيق أو إعادة توزيعه أو تأجيره أو تضمينه في منتج آخر.
+3. إجراء هندسة عكسية أو فك تجميع أو استخراج الشيفرة المصدرية.
+4. إزالة أو تعديل إشعارات حقوق النشر أو العلامة التجارية.
+
+يُقدَّم البرنامج "كما هو" دون أي ضمان من أي نوع، صريح أو ضمني.
+لا يتحمل صاحب الحقوق أي مسؤولية عن أي أضرار ناتجة عن استخدامه.
+
+---
+
+In English:
+
+This software ("Satr") and its source code are the proprietary
+property of the copyright holder.
+
+You MAY:
+1. Download, install, and use the application free of charge on your
+   personal devices.
+2. Use the application to build your own projects — everything you
+   build with it is entirely yours.
+
+You may NOT:
+1. Copy, modify, or redistribute the source code.
+2. Sell, redistribute, rent, or bundle the application in another product.
+3. Reverse-engineer, decompile, or extract the source code.
+4. Remove or alter copyright or trademark notices.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED. IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE
+FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY ARISING FROM ITS USE.

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, safeStorage, session } = require("electron");
+const { app, BrowserWindow, ipcMain, dialog, shell, safeStorage, session, Menu } = require("electron");
 const path = require("path");
 const fs = require("fs");
 const os = require("os");
@@ -137,6 +137,18 @@ function createWindow() {
 
 app.whenReady().then(() => {
   if (process.platform === "win32") app.setAppUserModelId("com.aetiger.satr");
+  // قائمة تطبيق بأدوار التحرير القياسية: بدونها لا تعمل اختصارات النسخ/اللصق
+  // (Ctrl+C / Ctrl+V) خارج حقول الإدخال في Electron. القائمة مخفية أصلًا
+  // (autoHideMenuBar) لكن اختصاراتها تبقى فعالة في كامل النافذة.
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate([
+      ...(process.platform === "darwin" ? [{ role: "appMenu" }] : []),
+      { role: "fileMenu" },
+      { role: "editMenu" },
+      { role: "viewMenu" },
+      { role: "windowMenu" },
+    ]),
+  );
   createWindow();
   // تحديث تلقائي: يعمل فقط في النسخة المثبتة وعند توفر إصدارات على GitHub Releases
   if (app.isPackaged) {

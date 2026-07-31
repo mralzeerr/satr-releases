@@ -2214,3 +2214,113 @@ label.set-row {
 ::-webkit-scrollbar-track {
   background: transparent;
 }
+
+/* ==================== مقبض توسيع صندوق الإدخال ==================== */
+.chat-resize-handle {
+  height: 12px;
+  margin-bottom: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: ns-resize;
+  touch-action: none;
+  user-select: none;
+}
+.chat-resize-handle span {
+  width: 46px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--border);
+  transition: background 0.15s ease;
+}
+.chat-resize-handle:hover span,
+.chat-resize-handle.dragging span {
+  background: var(--accent);
+}
+
+/* عناصر قائمة زر اليمين: معطّل + فاصل */
+.ctx-item.disabled {
+  opacity: 0.4;
+  pointer-events: none;
+}
+.ctx-sep {
+  height: 1px;
+  background: var(--border);
+  margin: 4px 8px;
+}
+
+/* ==================== بطاقة حلول الأخطاء ====================
+   تظهر تحت تنويه الخطأ في المحادثة بخيارات: إعادة المحاولة /
+   تبديل الموديل والمتابعة / تحديث المفتاح / متابعة العمل */
+.err-card {
+  margin: 6px 4px 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--red);
+  border-inline-start: 3px solid var(--red);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--red) 8%, var(--bg-2));
+  animation: err-card-in 0.25s ease;
+}
+@keyframes err-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.err-card-title {
+  font-size: 12px;
+  color: var(--text-dim);
+  margin-bottom: 8px;
+}
+.err-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.err-btn {
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-3);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+.err-btn:hover {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, var(--bg-3));
+}
+.err-btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+.err-btn.primary:hover {
+  filter: brightness(1.12);
+}
+.err-switch {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.err-model-select {
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-2);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.err-model-select:focus {
+  outline: none;
+  border-color: var(--accent);
+}

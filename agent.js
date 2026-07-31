@@ -16,9 +16,14 @@ const FALLBACK_MODEL = 'claude-opus-4-8';
 // تتغير باستمرار — عند تحديثها اختر فقط موديلات تدعم الأدوات (tools=true في /api/v1/models)
 export const MODELS = [
   { id: 'claude-fable-5',   label: 'Fable 5',   in: 10, out: 50 },
-  { id: 'claude-opus-4-8',  label: 'Opus 4.8',  in: 5,  out: 25 },
+  { id: 'claude-opus-5',    label: 'Opus 5',    in: 5,  out: 25 },
   { id: 'claude-sonnet-5',  label: 'Sonnet 5',  in: 3,  out: 15 },
   { id: 'claude-haiku-4-5', label: 'Haiku 4.5', in: 1,  out: 5 },
+  { id: 'claude-opus-4-8',  label: 'Opus 4.8',  in: 5,  out: 25 },
+  { id: 'claude-opus-4-7',  label: 'Opus 4.7',  in: 5,  out: 25 },
+  { id: 'claude-opus-4-6',  label: 'Opus 4.6',  in: 5,  out: 25 },
+  { id: 'claude-opus-3',    label: 'Opus 3',    in: 15, out: 75 },
+  { id: 'claude-sonnet-4-6', label: 'Sonnet 4.6', in: 3, out: 15 },
   { id: 'kimi-k3',          label: 'Kimi K3',   in: 3,  out: 15, provider: 'moonshot' },
   { id: 'nvidia/nemotron-3-ultra-550b-a55b:free', label: 'Nemotron Ultra', in: 0, out: 0, provider: 'openrouter', free: true },
   { id: 'poolside/laguna-m.1:free',               label: 'Laguna M.1',     in: 0, out: 0, provider: 'openrouter', free: true },
@@ -637,10 +642,10 @@ export async function runAgent({ apiKey, model, workspace, history, callbacks, s
       }
     }
 
-    // لا أدوات → انتهى الدور
+    // لا أدوات → انتهى الدور (نعيد سبب التوقف ليعرض المحرر حلولًا عند نفاذ التوكنات)
     if (data.stop_reason !== 'tool_use' || toolUses.length === 0) {
       callbacks.onUsage?.(data.usage, data.model);
-      return { messages, done: true };
+      return { messages, done: true, stopReason: data.stop_reason };
     }
 
     // تنفيذ الأدوات وإعادة النتائج

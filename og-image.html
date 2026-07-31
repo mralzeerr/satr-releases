@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<title>بطاقة معاينة سطر 1200×630</title>
+<style>
+  /* خط عربي محلي من حزمة fontsource لضمان ثبات الشكل في اللقطة */
+  @font-face{
+    font-family:"PlexAr";
+    src:url("node_modules/@fontsource/ibm-plex-sans-arabic/files/ibm-plex-sans-arabic-arabic-400-normal.woff2") format("woff2");
+    font-weight:400;
+  }
+  @font-face{
+    font-family:"PlexAr";
+    src:url("node_modules/@fontsource/ibm-plex-sans-arabic/files/ibm-plex-sans-arabic-arabic-700-normal.woff2") format("woff2");
+    font-weight:700;
+  }
+  *{box-sizing:border-box; margin:0; padding:0}
+  html,body{width:1200px; height:630px; overflow:hidden}
+  body{
+    font-family:"PlexAr","Segoe UI",Tahoma,sans-serif;
+    background:#0a0e18; color:#eef2fb;
+    position:relative;
+  }
+
+  /* توهّجات خلفية */
+  .glow{position:absolute; border-radius:50%; filter:blur(90px); opacity:.5}
+  .g1{width:700px; height:420px; background:#7c8cff; top:-220px; right:50%; margin-right:-350px; opacity:.30}
+  .g2{width:420px; height:320px; background:#c792ea; bottom:-180px; left:-120px; opacity:.22}
+  .g3{width:380px; height:300px; background:#39c5cf; top:40%; right:-160px; opacity:.14}
+
+  /* أسطر كود باهتة على الأطراف (خارج منطقة القص المربّع في واتساب) */
+  .code{
+    position:absolute; font-family:Consolas,monospace; font-size:17px; direction:ltr;
+    color:#7c8cff; opacity:.10; white-space:nowrap;
+  }
+
+  .card{
+    position:absolute; inset:0; z-index:2;
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    text-align:center; padding:40px 140px;
+  }
+
+  .badge{
+    font-size:22px; font-weight:700; color:#e3b341;
+    background:rgba(227,179,65,.10); border:2px solid rgba(227,179,65,.45);
+    padding:8px 26px; border-radius:999px; margin-bottom:30px;
+  }
+
+  h1{font-size:64px; font-weight:700; line-height:1.45}
+  h1 .grad{
+    background:linear-gradient(90deg,#7c8cff,#c792ea);
+    -webkit-background-clip:text; background-clip:text; color:transparent;
+  }
+
+  .sub{font-size:26px; color:#9aa8c4; margin-top:22px; line-height:1.7}
+  .sub strong{color:#eef2fb}
+
+  .pills{display:flex; gap:14px; margin-top:34px}
+  .pill{
+    font-size:20px; font-weight:700; padding:8px 22px; border-radius:999px;
+    background:#131b2e; border:2px solid #22304e; color:#9aa8c4;
+  }
+  .pill.free{color:#3fb950; border-color:rgba(63,185,80,.5)}
+  .pill.voice{color:#c792ea; border-color:rgba(199,146,234,.5)}
+
+  .footer{
+    position:absolute; bottom:26px; right:0; left:0; z-index:2;
+    display:flex; align-items:center; justify-content:center; gap:12px;
+    font-size:20px; color:#647394; font-weight:700;
+  }
+  .footer .dot{color:#7c8cff}
+  .footer .url{direction:ltr; font-family:Consolas,monospace; font-weight:400}
+</style>
+</head>
+<body>
+  <div class="glow g1"></div>
+  <div class="glow g2"></div>
+  <div class="glow g3"></div>
+
+  <span class="code" style="top:60px;  right:30px">const app = await satr.build("متجر إلكتروني");</span>
+  <span class="code" style="top:110px; right:70px">agent.fix(errors).then(run);</span>
+  <span class="code" style="bottom:150px; left:40px">while (!يعمل) { إصلاح_ذاتي(); }</span>
+  <span class="code" style="bottom:110px; left:90px">npm run success ✔</span>
+
+  <div class="card">
+    <img src="assets/logo.svg" width="104" height="104" alt="" style="margin-bottom:26px; border-radius:24px">
+    <div class="badge">🏆 أول وكيل برمجي عربي في العالم</div>
+    <h1>اكتب <span class="grad">سطرًا واحدًا</span> بالعربية…<br>واحصل على تطبيق كامل يعمل</h1>
+    <p class="sub">يبني مشروعك، يشغّله، ويصلح أخطاءه <strong>بنفسه</strong> — حتى يعمل تطبيقك</p>
+    <div class="pills">
+      <span class="pill voice">🎙️ يفهم صوتك بلهجتك</span>
+      <span class="pill free">🎁 موديلات مجانية بلا بطاقة</span>
+      <span class="pill">🪟 تحميل مجاني</span>
+    </div>
+  </div>
+
+  <div class="footer">
+    <span>سطر (Satr)</span>
+    <span class="dot">•</span>
+    <span class="url">mralzeerr.github.io/satr-releases</span>
+  </div>
+</body>
+</html>
