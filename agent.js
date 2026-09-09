@@ -26,12 +26,19 @@ export const MODELS = [
   { id: 'claude-opus-3',    label: 'Opus 3',    in: 15, out: 75 },
   { id: 'claude-sonnet-4-6', label: 'Sonnet 4.6', in: 3, out: 15 },
   { id: 'kimi-k3',          label: 'Kimi K3',   in: 3,  out: 15, provider: 'moonshot' },
-  { id: 'gpt-5.6-sol-medium', label: 'GPT-5.6 Sol — Medium', provider: 'openai', apiModel: 'gpt-5.6-sol', reasoning: 'medium', pricingUnknown: true },
-  { id: 'gpt-5.6-sol-high',   label: 'GPT-5.6 Sol — High', provider: 'openai', apiModel: 'gpt-5.6-sol', reasoning: 'high', pricingUnknown: true },
-  { id: 'gpt-5.6-sol-xhigh',  label: 'GPT-5.6 Sol — Extra High', provider: 'openai', apiModel: 'gpt-5.6-sol', reasoning: 'xhigh', pricingUnknown: true },
-  { id: 'nvidia/nemotron-3-ultra-550b-a55b:free', label: 'Nemotron Ultra', in: 0, out: 0, provider: 'openrouter', free: true },
-  { id: 'poolside/laguna-m.1:free',               label: 'Laguna M.1',     in: 0, out: 0, provider: 'openrouter', free: true },
-  { id: 'openai/gpt-oss-20b:free',                label: 'GPT-OSS 20B',    in: 0, out: 0, provider: 'openrouter', free: true },
+  { id: 'gpt-5.6-sol-medium',  label: 'GPT-5.6 Sol — Medium', provider: 'openai', apiModel: 'gpt-5.6-sol', reasoning: 'medium', in: 4, out: 20 },
+  { id: 'gpt-5.6-sol-high',    label: 'GPT-5.6 Sol — High', provider: 'openai', apiModel: 'gpt-5.6-sol', reasoning: 'high', in: 4, out: 20 },
+  { id: 'gpt-5.6-sol-xhigh',   label: 'GPT-5.6 Sol — Extra High', provider: 'openai', apiModel: 'gpt-5.6-sol', reasoning: 'xhigh', in: 4, out: 20 },
+  { id: 'gpt-5.6-terra-medium', label: 'GPT-5.6 Terra — Balanced', provider: 'openai', apiModel: 'gpt-5.6-terra', reasoning: 'medium', in: 2, out: 12 },
+  { id: 'gpt-5.6-luna-medium',  label: 'GPT-5.6 Luna — Economy', provider: 'openai', apiModel: 'gpt-5.6-luna', reasoning: 'medium', in: 0.2, out: 1.2 },
+  // OpenRouter free catalog verified 2026-09-10. The automatic router is first so
+  // the editor can keep working when an individual free provider is temporarily full.
+  { id: 'openrouter/free',                         label: 'Auto Free — Best Available', in: 0, out: 0, provider: 'openrouter', free: true },
+  { id: 'nex-agi/nex-n2.5-pro:free',              label: 'Nex N2.5 Pro',                in: 0, out: 0, provider: 'openrouter', free: true },
+  { id: 'cohere/north-mini-code:free',             label: 'North Mini Code',             in: 0, out: 0, provider: 'openrouter', free: true },
+  { id: 'poolside/laguna-s-2.1:free',              label: 'Laguna S 2.1',                 in: 0, out: 0, provider: 'openrouter', free: true },
+  { id: 'nvidia/nemotron-3.5-lightning:free',      label: 'Nemotron 3.5 Lightning',       in: 0, out: 0, provider: 'openrouter', free: true },
+  { id: 'nvidia/nemotron-3-ultra-550b-a55b:free', label: 'Nemotron 3 Ultra',             in: 0, out: 0, provider: 'openrouter', free: true },
 ];
 export const DEFAULT_MODEL = 'claude-fable-5';
 

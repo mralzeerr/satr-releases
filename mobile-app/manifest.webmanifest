@@ -1,0 +1,23 @@
+{
+  "id": "/mobile-app/",
+  "name": "سطر للموبايل",
+  "short_name": "سطر",
+  "description": "محرر سطر العربي للموبايل — ملفات، شفرة، كوديكس ومساحات عمل متصلة.",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "./#files",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#050912",
+  "theme_color": "#080d17",
+  "categories": ["developer", "productivity", "utilities"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ],
+  "shortcuts": [
+    { "name": "المحرر", "short_name": "المحرر", "url": "./#editor", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "كوديكس", "short_name": "كوديكس", "url": "./#codex", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] }
+  ]
+}

@@ -166,6 +166,7 @@
             <span class="voice-position" id="voice-position">—</span>
             <label class="voice-slider" title="Speech speed / سرعة الصوت"><span>×</span><input id="voice-rate" type="range" min="0.6" max="1.8" step="0.1" value="1" /></label>
             <label class="voice-slider" title="Volume / مستوى الصوت"><span>◖</span><input id="voice-volume" type="range" min="0" max="1" step="0.1" value="1" /></label>
+            <select id="voice-engine" title="Voice model / موديل الصوت" aria-label="Voice model"></select>
             <select id="voice-locale" title="Dialect / اللهجة" aria-label="Dialect"></select>
             <select id="voice-gender" title="Voice gender / جنس الصوت" aria-label="Voice gender"></select>
             <select id="voice-select" title="Voice / الصوت" aria-label="Voice"></select>
@@ -561,6 +562,22 @@
           <span data-i18n="setOpenaiKey">مفتاح OpenAI (موديلات GPT)</span>
           <button class="set-btn" id="set-openai-key" data-i18n="changeKey">تغيير المفتاح</button>
         </div>
+        <section class="voice-key-settings" aria-labelledby="voice-key-settings-title">
+          <div class="set-section-title" id="voice-key-settings-title" data-i18n="setNaturalVoice">الصوت الطبيعي</div>
+          <label class="set-field" for="set-voice-engine-select">
+            <span data-i18n="setVoiceProvider">مزود الصوت</span>
+            <select id="set-voice-engine-select"></select>
+          </label>
+          <label class="set-field" for="set-voice-api-key">
+            <span id="set-voice-api-key-label" data-i18n="setVoiceApiKey">مفتاح API للصوت</span>
+            <div class="set-secret-field">
+              <input id="set-voice-api-key" type="password" autocomplete="off" spellcheck="false" />
+              <button type="button" class="set-btn" id="save-voice-api-key" data-i18n="saveVoiceKey">حفظ</button>
+            </div>
+          </label>
+          <small class="set-field-note" data-i18n="voiceKeySecurity">يُستخدم المفتاح نفسه عند توافق مزود البرمجة، ويُحفظ مشفّرًا على جهازك.</small>
+          <div class="set-field-status" id="set-voice-key-status" role="status"></div>
+        </section>
         <div class="set-row">
           <span data-i18n="setReport">واجهت مشكلة أو لديك اقتراح؟</span>
           <button class="set-btn" id="set-report" data-i18n="reportBtn">🐞 أبلغ عن مشكلة</button>

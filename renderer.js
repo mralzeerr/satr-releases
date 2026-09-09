@@ -25,6 +25,7 @@ const state = {
   theme: "dark",
   learnMode: false,
   voiceLearning: false,
+  voiceEngine: "auto",
   voiceRate: 1,
   voiceVolume: 1,
   voiceLocale: "auto",
@@ -298,13 +299,20 @@ const I18N = {
       "أدخل مفتاح OpenRouter — أنشئه مجانًا من openrouter.ai/keys (تسجيل بحساب Google/GitHub، بدون بطاقة بنكية)",
     setOpenaiKey: "مفتاح OpenAI (موديلات GPT)",
     openaiKeyPrompt: "أدخل مفتاح OpenAI API — أنشئه من platform.openai.com/api-keys",
+    setNaturalVoice: "الصوت الطبيعي",
+    setVoiceProvider: "مزود الصوت",
+    setVoiceApiKey: "مفتاح API للصوت",
+    saveVoiceKey: "حفظ",
+    voiceKeySaved: "✓ حُفظ مفتاح الصوت مشفّرًا",
+    voiceKeyRequired: "أدخل المفتاح أولًا.",
+    voiceKeySecurity: "يُستخدم المفتاح نفسه عند توافق مزود البرمجة، ويُحفظ مشفّرًا على جهازك.",
     groupOpenAI: "موديلات OpenAI GPT",
     pricingOpenAI: "راجع تسعير OpenAI",
     freeBadge: "مجاني",
     groupPaid: "الموديلات الأساسية",
     groupFree: "🎁 موديلات مجانية",
     freeNotice:
-      "الموديلات المجانية (عبر OpenRouter):\n\n• مناسبة للتجربة والمهام البسيطة — جودتها وسرعتها أقل من الموديلات الأساسية.\n• الطلبات محدودة؛ قد تظهر رسالة ازدحام وقت الضغط.\n• تنبيه خصوصية: قد تُستخدم بياناتك للتدريب لدى بعض المزوّدين المجانيين — لا تستخدمها مع كود حساس أو أسرار.\n\nيلزمك مفتاح OpenRouter مجاني (openrouter.ai/keys).",
+      "الموديلات المجانية (عبر OpenRouter):\n\n• تشمل موديلات برمجة تدعم أدوات الوكيل وصوت Fish Audio S2.1 الطبيعي.\n• الطلبات محدودة؛ قد تظهر رسالة ازدحام وقت الضغط، وقد تتغير النماذج المتاحة.\n• تنبيه خصوصية: قد تُستخدم بياناتك للتدريب لدى بعض المزوّدين المجانيين — لا تستخدمها مع كود حساس أو أسرار.\n\nيلزمك مفتاح OpenRouter مجاني (openrouter.ai/keys).",
     freeRateLimit:
       "🎁 الموديل المجاني مزدحم حاليًا لدى مزوّده — حاولتُ تلقائيًا أكثر من مرة دون جدوى. انتظر دقيقة ثم أعد إرسال طلبك، أو بدّل مؤقتًا إلى موديل آخر من القائمة.",
     freeModelGone:
@@ -586,13 +594,20 @@ const I18N = {
       "Enter your OpenRouter key — create it free at openrouter.ai/keys (Google/GitHub sign-in, no credit card)",
     setOpenaiKey: "OpenAI key (GPT models)",
     openaiKeyPrompt: "Enter your OpenAI API key — create it at platform.openai.com/api-keys",
+    setNaturalVoice: "Natural voice",
+    setVoiceProvider: "Voice provider",
+    setVoiceApiKey: "Voice API key",
+    saveVoiceKey: "Save",
+    voiceKeySaved: "✓ Voice key saved with encryption",
+    voiceKeyRequired: "Enter the key first.",
+    voiceKeySecurity: "The same key is reused when the coding provider matches, and is stored encrypted on your device.",
     groupOpenAI: "OpenAI GPT models",
     pricingOpenAI: "See OpenAI pricing",
     freeBadge: "Free",
     groupPaid: "Main models",
     groupFree: "🎁 Free models",
     freeNotice:
-      "Free models (via OpenRouter):\n\n• Great for trying things out and simple tasks — quality and speed are below the main models.\n• Requests are rate-limited; you may see a busy message at peak times.\n• Privacy note: some free providers may use your data for training — avoid sensitive code or secrets.\n\nYou need a free OpenRouter key (openrouter.ai/keys).",
+      "Free models (via OpenRouter):\n\n• Includes coding models with agent tools and natural Fish Audio S2.1 speech.\n• Requests are rate-limited; providers may be busy and the available catalog can change.\n• Privacy note: some free providers may use your data for training — avoid sensitive code or secrets.\n\nYou need a free OpenRouter key (openrouter.ai/keys).",
     freeRateLimit:
       "🎁 The free model's provider is busy right now — I retried automatically without luck. Wait a minute and resend, or switch to another model from the list.",
     freeModelGone:
@@ -994,14 +1009,18 @@ async function ensureModelKey() {
 
 el.modelSelect.addEventListener("change", async () => {
   state.model = el.modelSelect.value;
-  if (state.voiceLearning && providerOf(state.model) !== "openai") {
+  if (typeof voiceUi !== "undefined" && voiceUi.engine) {
+    renderVoiceEngines();
+    renderCloudVoices();
+  }
+  if (state.voiceLearning && !resolvedVoiceEngine()) {
     state.voiceLearning = false;
     stopVoiceReading();
     updateSpeechControls();
     await window.api.setConfig({ voiceLearning: false });
     showNotice(menuLabel(
-      "توقف التعليم الصوتي لأن النموذج الجديد لا يستخدم مفتاح OpenAI.",
-      "Voice learning stopped because the new model does not use an OpenAI key.",
+      "توقف التعليم الصوتي: اختر موديل صوت OpenAI أو Fish Audio المجاني.",
+      "Voice learning stopped: choose OpenAI voice or the free Fish Audio model.",
     ));
   }
   await window.api.setConfig({ model: state.model });
@@ -1020,7 +1039,9 @@ async function boot() {
   if (cfg.model && MODELS.some((m) => m.id === cfg.model)) state.model = cfg.model;
   initModelSelect();
   state.learnMode = !!cfg.learnMode;
-  state.voiceLearning = !!cfg.voiceLearning && state.learnMode && providerOf(state.model) === "openai";
+  state.voiceEngine = ["auto", "openai", "fish-free"].includes(cfg.voiceEngine) ? cfg.voiceEngine : "auto";
+  state.voiceLearning = !!cfg.voiceLearning && state.learnMode
+    && (state.voiceEngine !== "auto" || ["openai", "openrouter"].includes(providerOf(state.model)));
   state.voiceRate = Math.max(.6, Math.min(1.8, Number(cfg.voiceRate) || 1));
   state.voiceVolume = Number.isFinite(Number(cfg.voiceVolume)) ? Math.max(0, Math.min(1, Number(cfg.voiceVolume))) : 1;
   state.voiceLocale = cfg.voiceLocale || "auto";
@@ -1533,6 +1554,50 @@ window.addEventListener("keydown", (e) => {
 //  لوحة الإعدادات الموحدة
 // ============================================================
 const settingsOverlay = document.getElementById("settings-overlay");
+const settingsVoiceEngine = document.getElementById("set-voice-engine-select");
+const settingsVoiceKey = document.getElementById("set-voice-api-key");
+const settingsVoiceKeyLabel = document.getElementById("set-voice-api-key-label");
+const settingsVoiceKeyStatus = document.getElementById("set-voice-key-status");
+
+function settingsResolvedVoiceEngine() {
+  if (settingsVoiceEngine.value === "openai" || settingsVoiceEngine.value === "fish-free") {
+    return settingsVoiceEngine.value;
+  }
+  const provider = providerOf(state.model);
+  if (provider === "openai") return "openai";
+  if (provider === "openrouter") return "fish-free";
+  if (state.openrouterKey) return "fish-free";
+  if (state.openaiKey) return "openai";
+  return "fish-free";
+}
+
+function renderSettingsVoiceKey() {
+  const automatic = providerOf(state.model) === "openai"
+    ? menuLabel("تلقائي — مفتاح OpenAI الحالي", "Auto — Current OpenAI key")
+    : providerOf(state.model) === "openrouter"
+      ? menuLabel("تلقائي — مفتاح OpenRouter الحالي", "Auto — Current OpenRouter key")
+      : menuLabel("تلقائي — المفتاح المتاح", "Auto — Available key");
+  const choices = [
+    ["auto", automatic],
+    ["fish-free", menuLabel("Fish S2.1 مجاني — OpenRouter", "Free Fish S2.1 — OpenRouter")],
+    ["openai", menuLabel("OpenAI طبيعي — مدفوع", "OpenAI Natural — Paid")],
+  ];
+  settingsVoiceEngine.replaceChildren(...choices.map(([value, label]) => {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = label;
+    return option;
+  }));
+  settingsVoiceEngine.value = choices.some(([value]) => value === state.voiceEngine) ? state.voiceEngine : "auto";
+  const engine = settingsResolvedVoiceEngine();
+  const isFree = engine === "fish-free";
+  settingsVoiceKeyLabel.textContent = isFree
+    ? menuLabel("مفتاح OpenRouter للصوت المجاني", "OpenRouter key for free voice")
+    : menuLabel("مفتاح OpenAI للصوت الطبيعي", "OpenAI key for natural voice");
+  settingsVoiceKey.placeholder = isFree ? "sk-or-v1-…" : "sk-…";
+  settingsVoiceKey.value = isFree ? state.openrouterKey || "" : state.openaiKey || "";
+  settingsVoiceKeyStatus.textContent = "";
+}
 
 async function openSettings() {
   document.getElementById("set-lang").textContent = state.lang === "ar" ? "العربية" : "English";
@@ -1543,6 +1608,7 @@ async function openSettings() {
   document.getElementById("set-learn").checked = state.learnMode;
   document.getElementById("set-live").checked = state.liveWrite;
   document.getElementById("set-crash").checked = state.crashReports;
+  renderSettingsVoiceKey();
   const info = await window.api.getInfo();
   document.getElementById("set-about").textContent =
     `سطر (Satr) — ${t("versionLbl")} ${info.version} · Electron ${info.electron}`;
@@ -1628,6 +1694,36 @@ document.getElementById("set-openrouter-key").addEventListener("click", async ()
 document.getElementById("set-openai-key").addEventListener("click", async () => {
   closeSettings();
   await promptOpenaiKey();
+});
+settingsVoiceEngine.addEventListener("change", async () => {
+  state.voiceEngine = settingsVoiceEngine.value;
+  await window.api.setConfig({ voiceEngine: state.voiceEngine });
+  if (state.voiceLearning) stopVoiceReading(false);
+  renderSettingsVoiceKey();
+  renderVoiceEngines();
+  renderCloudVoices();
+});
+document.getElementById("save-voice-api-key").addEventListener("click", async () => {
+  const key = settingsVoiceKey.value.trim();
+  if (!key) {
+    settingsVoiceKeyStatus.style.color = "var(--red)";
+    settingsVoiceKeyStatus.textContent = t("voiceKeyRequired");
+    settingsVoiceKey.focus();
+    return;
+  }
+  state.voiceEngine = settingsVoiceEngine.value;
+  const engine = settingsResolvedVoiceEngine();
+  if (engine === "fish-free") {
+    state.openrouterKey = key;
+    await window.api.setConfig({ voiceEngine: state.voiceEngine, openrouterKey: key });
+  } else {
+    state.openaiKey = key;
+    await window.api.setConfig({ voiceEngine: state.voiceEngine, openaiKey: key });
+  }
+  renderVoiceEngines();
+  renderCloudVoices();
+  settingsVoiceKeyStatus.style.color = "var(--green)";
+  settingsVoiceKeyStatus.textContent = t("voiceKeySaved");
 });
 
 // تبديل اللغة
@@ -2954,6 +3050,7 @@ const voiceUi = {
   position: document.getElementById("voice-position"),
   rate: document.getElementById("voice-rate"),
   volume: document.getElementById("voice-volume"),
+  engine: document.getElementById("voice-engine"),
   locale: document.getElementById("voice-locale"),
   gender: document.getElementById("voice-gender"),
   voice: document.getElementById("voice-select"),
@@ -2969,6 +3066,48 @@ let speechSource = null;
 let speechGain = null;
 let speechAbort = null;
 const speechAudioCache = new Map();
+const OPENAI_TTS_URL = "https://api.openai.com/v1/audio/speech";
+const OPENAI_TTS_MODEL = "gpt-4o-mini-tts";
+const OPENROUTER_TTS_URL = "https://openrouter.ai/api/v1/audio/speech";
+const FREE_TTS_MODEL = "fish-audio/s2.1-pro-free:free";
+
+function resolvedVoiceEngine() {
+  if (state.voiceEngine === "openai" || state.voiceEngine === "fish-free") return state.voiceEngine;
+  const provider = providerOf(state.model);
+  if (provider === "openai") return "openai";
+  if (provider === "openrouter") return "fish-free";
+  if (state.openrouterKey) return "fish-free";
+  if (state.openaiKey) return "openai";
+  return null;
+}
+
+function voiceEngineKey(engine = resolvedVoiceEngine()) {
+  if (engine === "openai") return state.openaiKey;
+  if (engine === "fish-free") return state.openrouterKey;
+  return "";
+}
+
+async function ensureVoiceEngineKey() {
+  let engine = resolvedVoiceEngine();
+  if (!engine) {
+    // موديلات Anthropic وMoonshot لا توفر TTS بالمفتاح نفسه؛ نعرض المجاني كخيار افتراضي.
+    state.voiceEngine = "fish-free";
+    engine = "fish-free";
+    renderVoiceEngines();
+    renderCloudVoices();
+    await window.api.setConfig({ voiceEngine: state.voiceEngine });
+  }
+  if (engine === "openai" && !state.openaiKey) return promptOpenaiKey();
+  if (engine === "fish-free") {
+    if (!state.freeNoticeSeen) {
+      await showNotice(t("freeNotice"));
+      state.freeNoticeSeen = true;
+      await window.api.setConfig({ freeNoticeSeen: true });
+    }
+    if (!state.openrouterKey) return promptOpenrouterKey();
+  }
+  return !!voiceEngineKey(engine);
+}
 
 function ensureSpeechAudioContext() {
   if (!speechAudioContext) speechAudioContext = new AudioContext();
@@ -3065,7 +3204,28 @@ const CLOUD_VOICES = {
   neutral: ["alloy", "sage", "ballad", "verse", "fable"],
 };
 
+function renderVoiceEngines() {
+  const automatic = providerOf(state.model) === "openrouter"
+    ? menuLabel("تلقائي — Fish مجاني", "Auto — Free Fish")
+    : providerOf(state.model) === "openai"
+      ? menuLabel("تلقائي — OpenAI", "Auto — OpenAI")
+      : menuLabel("تلقائي — المفتاح المتاح", "Auto — Available key");
+  const engines = [
+    ["auto", automatic],
+    ["fish-free", menuLabel("Fish S2.1 — مجاني", "Fish S2.1 — Free")],
+    ["openai", menuLabel("OpenAI طبيعي — مدفوع", "OpenAI Natural — Paid")],
+  ];
+  voiceUi.engine.replaceChildren(...engines.map(([value, label]) => {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = label;
+    return option;
+  }));
+  voiceUi.engine.value = engines.some(([value]) => value === state.voiceEngine) ? state.voiceEngine : "auto";
+}
+
 function currentCloudVoice() {
+  if (resolvedVoiceEngine() === "fish-free") return "fish-default";
   const voices = CLOUD_VOICES[state.voiceGender] || CLOUD_VOICES.female;
   return voices.includes(state.voiceName) ? state.voiceName : voices[0];
 }
@@ -3086,6 +3246,26 @@ function cloudSpeechInstructions(text) {
     neutral: "استخدم أداءً صوتيًا محايدًا وطبيعيًا",
   };
   return `${accents[locale] || accents[automaticLocale]}. ${genders[state.voiceGender] || genders.female}. اقرأ النص كما هو بأسلوب معلّم هادئ وتفاعلي، وبدّل نطق العربية والإنجليزية بطلاقة عند اجتماعهما.`;
+}
+
+function fishSpeechInput(text) {
+  const automaticLocale = /\p{Script=Arabic}/u.test(text) ? "ar-SA" : "en-US";
+  const locale = state.voiceLocale === "auto" ? automaticLocale : state.voiceLocale;
+  const accents = {
+    "ar-SA": "natural Saudi Arabic accent",
+    "ar-AE": "natural Emirati Arabic accent",
+    "ar-EG": "natural Egyptian Arabic accent",
+    "en-US": "natural American English accent",
+    "en-GB": "natural British English accent",
+  };
+  const genders = {
+    female: "warm feminine teacher voice",
+    male: "warm masculine teacher voice",
+    neutral: "natural gender-neutral teacher voice",
+  };
+  // Fish S2.1 supports free-form inline performance tags. They guide accent and
+  // delivery, while the free endpoint may not guarantee a fixed speaker identity.
+  return `[${accents[locale] || accents[automaticLocale]}, ${genders[state.voiceGender] || genders.female}, calm and interactive] ${text}`;
 }
 
 function updateSpeechControls() {
@@ -3125,10 +3305,11 @@ function stopVoiceReading(clear = true) {
 
 async function speakSpeechSegment(index) {
   if (!state.voiceLearning || !speechSegments.length) return;
-  if (providerOf(state.model) !== "openai" || !keyForModel(state.model)) {
+  const engine = resolvedVoiceEngine();
+  if (!engine || !voiceEngineKey(engine)) {
     showNotice(menuLabel(
-      "التعليم الصوتي الطبيعي يستخدم مفتاح OpenAI نفسه؛ اختر نموذج OpenAI وأدخل مفتاحه الحالي.",
-      "Natural voice learning uses the same OpenAI key; select an OpenAI model and enter its current key.",
+      "اختر موديل الصوت وأدخل مفتاحه: OpenRouter للصوت المجاني أو OpenAI للصوت المدفوع.",
+      "Choose a voice model and enter its key: OpenRouter for free speech or OpenAI for paid speech.",
     ));
     return;
   }
@@ -3151,6 +3332,7 @@ async function speakSpeechSegment(index) {
   voiceUi.position.textContent = `… ${speechIndex + 1}/${speechSegments.length}`;
 
   const cacheKey = JSON.stringify([
+    engine,
     segment.text,
     currentCloudVoice(),
     state.voiceLocale,
@@ -3161,15 +3343,20 @@ async function speakSpeechSegment(index) {
   try {
     if (!audioBytes) {
       speechAbort = new AbortController();
-      const response = await fetch("https://api.openai.com/v1/audio/speech", {
+      const isFreeFish = engine === "fish-free";
+      const response = await fetch(isFreeFish ? OPENROUTER_TTS_URL : OPENAI_TTS_URL, {
         method: "POST",
         headers: {
-          Authorization: `Bearer ${keyForModel(state.model)}`,
+          Authorization: `Bearer ${voiceEngineKey(engine)}`,
           "Content-Type": "application/json",
-          Accept: "audio/wav",
+          Accept: isFreeFish ? "audio/mpeg" : "audio/wav",
         },
-        body: JSON.stringify({
-          model: "gpt-4o-mini-tts",
+        body: JSON.stringify(isFreeFish ? {
+          model: FREE_TTS_MODEL,
+          input: fishSpeechInput(segment.text),
+          response_format: "mp3",
+        } : {
+          model: OPENAI_TTS_MODEL,
           voice: currentCloudVoice(),
           input: segment.text,
           instructions: cloudSpeechInstructions(segment.text),
@@ -3197,6 +3384,7 @@ async function speakSpeechSegment(index) {
     speechGain = context.createGain();
     speechGain.gain.value = state.voiceVolume;
     speechSource.buffer = decoded;
+    speechSource.playbackRate.value = engine === "fish-free" ? state.voiceRate : 1;
     speechSource.connect(speechGain);
     speechGain.connect(context.destination);
     speechSource.onended = () => {
@@ -3237,6 +3425,14 @@ function startVoiceReading(content) {
 
 function renderCloudVoices() {
   voiceUi.voice.innerHTML = "";
+  if (resolvedVoiceEngine() === "fish-free") {
+    const option = document.createElement("option");
+    option.value = "fish-default";
+    option.textContent = menuLabel("Fish — صوت تلقائي", "Fish — Automatic voice");
+    voiceUi.voice.appendChild(option);
+    voiceUi.voice.value = option.value;
+    return;
+  }
   const voices = CLOUD_VOICES[state.voiceGender] || CLOUD_VOICES.female;
   for (const voice of voices) {
     const option = document.createElement("option");
@@ -3270,6 +3466,7 @@ function renderVoiceLocales() {
 function initVoiceLearning() {
   voiceUi.rate.value = String(state.voiceRate);
   voiceUi.volume.value = String(state.voiceVolume);
+  renderVoiceEngines();
   renderVoiceLocales();
   const genders = [
     ["female", menuLabel("أنثوي", "Feminine")],
@@ -3288,14 +3485,7 @@ function initVoiceLearning() {
 }
 
 async function toggleVoiceLearning() {
-  if (!state.voiceLearning && providerOf(state.model) !== "openai") {
-    showNotice(menuLabel(
-      "اختر نموذج OpenAI لاستخدام مفتاحه نفسه في التعليم الصوتي الطبيعي.",
-      "Select an OpenAI model to use its same key for natural voice learning.",
-    ));
-    return;
-  }
-  if (!state.voiceLearning && !(await ensureModelKey())) return;
+  if (!state.voiceLearning && !(await ensureVoiceEngineKey())) return;
   state.voiceLearning = !state.voiceLearning;
   if (state.voiceLearning && !state.learnMode) {
     state.learnMode = true;
@@ -3311,6 +3501,20 @@ async function toggleVoiceLearning() {
 }
 
 voiceUi.button.addEventListener("click", toggleVoiceLearning);
+voiceUi.engine.addEventListener("change", async () => {
+  state.voiceEngine = voiceUi.engine.value;
+  stopVoiceReading(false);
+  renderVoiceEngines();
+  renderCloudVoices();
+  await window.api.setConfig({ voiceEngine: state.voiceEngine });
+  if (state.voiceLearning && !(await ensureVoiceEngineKey())) {
+    state.voiceLearning = false;
+    await window.api.setConfig({ voiceLearning: false });
+    updateSpeechControls();
+    return;
+  }
+  if (state.voiceLearning && speechIndex >= 0) speakSpeechSegment(speechIndex);
+});
 voiceUi.pause.addEventListener("click", async () => {
   if (!speechSource || !speechAudioContext || speechIndex < 0) return;
   if (speechPaused) await speechAudioContext.resume();

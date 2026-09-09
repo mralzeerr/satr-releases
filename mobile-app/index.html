@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#080d17">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https: wss: http://127.0.0.1:* http://localhost:* ws://127.0.0.1:* ws://localhost:*; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta name="description" content="النموذج المرئي لنسخة سطر للموبايل">
+  <title>سطر للموبايل — نموذج مرئي</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="../icon.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <svg class="svg-library" aria-hidden="true">
+    <symbol id="i-logo" viewBox="0 0 24 24"><path d="M7 7h8v3H9v4h7v3H7zM5 5v14h14V5z"/></symbol>
+    <symbol id="i-files" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M9 13h6M9 17h6"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6h6l2 2h10v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+    <symbol id="i-file-plus" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M12 12v6M9 15h6"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
+    <symbol id="i-code" viewBox="0 0 24 24"><path d="m8 9-4 3 4 3M16 9l4 3-4 3M14 5l-4 14"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="m12 3 1.5 5.5L19 10l-5.5 1.5L12 17l-1.5-5.5L5 10l5.5-1.5zM19 17l.7 2.3L22 20l-2.3.7L19 23l-.7-2.3L16 20l2.3-.7z"/></symbol>
+    <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/></symbol>
+    <symbol id="i-volume" viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4zM15 9a4 4 0 0 1 0 6M18 6a8 8 0 0 1 0 12"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></symbol>
+    <symbol id="i-paperclip" viewBox="0 0 24 24"><path d="m8 12 6-6a4 4 0 0 1 6 6l-8 8a6 6 0 0 1-8-8l8-8"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="m12 19V5M6 11l6-6 6 6"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="m9 6 9 6-9 6z"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol>
+    <symbol id="i-replay" viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 2 7M4 5v5h5"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3 2 21h20zM12 9v5M12 18h.01"/></symbol>
+    <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M6 19a4 4 0 0 1-.5-8A7 7 0 0 1 19 9a5 5 0 0 1-1 10zM12 12v6M9 15l3 3 3-3"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M10 14v6"/></symbol>
+  </svg>
+
+  <aside class="prototype-bar" aria-label="اختيار شاشة النموذج">
+    <span>معاينة النموذج المرئي</span>
+    <div>
+      <button data-preview-screen="files">المشروع والملفات</button>
+      <button data-preview-screen="editor">المحرر</button>
+      <button data-preview-screen="codex">كوديكس</button>
+      <button data-preview-screen="terminal">الطرفية والمشكلات</button>
+    </div>
+  </aside>
+
+  <main class="phone" aria-label="سطر للموبايل">
+    <div class="safe-top"><time id="clock">9:41</time><span class="status-dots"><i></i><i></i><i></i></span></div>
+    <header class="app-header">
+      <div class="brand"><span class="logo"><img src="../assets/logo.svg" alt=""></span><div><strong>سطر</strong><small><bdi>voice-assistant</bdi> · <span class="connection-state">نموذج محلي</span></small></div></div>
+      <div class="header-actions"><button class="icon-button" id="sound-button" aria-pressed="false" aria-label="تبديل الصوت"><svg><use href="#i-volume"/></svg></button><button class="icon-button" id="more-button" aria-label="القائمة الرئيسية"><svg><use href="#i-more"/></svg></button></div>
+    </header>
+
+    <section class="screen active" data-screen="files">
+      <div class="screen-scroll files-screen">
+        <div class="hero-copy"><span class="eyebrow">مساحتك، أينما كنت</span><h1>مساحة العمل</h1><p>ابدأ مشروعًا أو افتح ملفات جهازك بأمان.</p></div>
+        <div class="primary-actions"><button class="action-card primary" id="open-project"><svg><use href="#i-folder"/></svg><span>فتح مشروع</span><small id="file-capability">جارٍ اكتشاف المتصفح</small></button><button class="action-card" id="new-file"><svg><use href="#i-file-plus"/></svg><span>ملف جديد</span><small>داخل مساحة سطر</small></button></div>
+        <div class="section-heading"><h2>الملفات الأخيرة</h2><span>3 ملفات</span></div>
+        <div class="file-list" id="file-list">
+          <button class="file-row" data-open-file="main.cjs"><span class="file-icon">JS</span><span><strong>main.cjs</strong><small>JavaScript · منذ دقيقتين</small></span><svg><use href="#i-chevron"/></svg></button>
+          <button class="file-row" data-open-file="package.json"><span class="file-icon">{ }</span><span><strong>package.json</strong><small>JSON · اليوم</small></span><svg><use href="#i-chevron"/></svg></button>
+          <button class="file-row" data-open-file="README.md"><span class="file-icon">MD</span><span><strong>README.md</strong><small>Markdown · أمس</small></span><svg><use href="#i-chevron"/></svg></button>
+        </div>
+        <div class="capability-note"><svg><use href="#i-cloud"/></svg><div><strong id="storage-title">الحفظ الداخلي مفعّل</strong><p id="storage-description">تُحفظ المسودات تلقائيًا وتُستعاد بعد إغلاق التطبيق.</p></div></div>
+        <input id="folder-fallback" type="file" multiple webkitdirectory hidden>
+        <input id="file-fallback" type="file" multiple hidden>
+      </div>
+    </section>
+
+    <section class="screen" data-screen="search">
+      <div class="screen-scroll search-screen"><div class="hero-copy"><span class="eyebrow">داخل مساحة العمل</span><h1>البحث</h1></div>
+        <label class="search-box"><svg><use href="#i-search"/></svg><input id="project-search" type="search" placeholder="ابحث في الملفات..."></label>
+        <button class="replace-toggle" id="replace-toggle" aria-expanded="false">بحث واستبدال <svg><use href="#i-chevron"/></svg></button>
+        <div class="replace-panel" id="replace-panel" hidden><input placeholder="استبدل بـ..."><button data-demo-action="استبدال النتائج">استبدال</button></div>
+        <div class="search-summary"><span>3 نتائج تجريبية</span><small>في ملفين</small></div>
+        <div class="search-results" id="search-results"><p class="empty-state">اكتب عبارة للبحث في مساحة العمل.</p></div>
+      </div>
+    </section>
+
+    <section class="screen" data-screen="editor">
+      <div class="editor-tabs" id="editor-tabs" dir="ltr"></div>
+      <div class="quick-keys" dir="ltr"><button data-editor-key="tab">Tab</button><button data-editor-key="escape">Esc</button><button data-editor-key="left">←</button><button data-editor-key="right">→</button><button data-editor-key="paren">( )</button><button data-editor-key="brace">{ }</button><button data-editor-key="undo">↶</button><button data-editor-key="save">Ctrl S</button></div>
+      <div class="code-editor" id="monaco-editor" dir="ltr" aria-label="محرر الشفرة"><div class="editor-loading">جارٍ تجهيز Monaco…</div></div>
+      <div class="editor-status" dir="ltr"><span id="cursor-status">Ln 1, Col 1</span><span id="language-status">Plain Text</span><span>UTF-8</span><button data-show-problems><b id="error-count">0</b> errors</button><button data-show-problems><b id="warning-count">0</b> warnings</button><button id="save-status">Saved</button></div>
+    </section>
+
+    <section class="screen" data-screen="codex">
+      <div class="codex-head"><label><span>النموذج</span><select><option>GPT-5.6 Sol · Medium</option><option>GPT-5.6 Sol · High</option></select></label><button class="teach-toggle" id="teach-toggle" aria-pressed="true"><svg><use href="#i-volume"/></svg><span>تعليم صوتي</span><i>مفعّل</i></button></div>
+      <div class="message-stream screen-scroll" id="message-stream"><article class="message result-message"><header><svg><use href="#i-check"/></svg><span>الوضع الآمن</span></header><p>اربط مساحة عمل آمنة لاستخدام كوديكس والصوت الطبيعي. لا يوجد مفتاح API داخل المتصفح.</p></article></div>
+      <div class="voice-controls" id="voice-controls"><button>‹</button><button id="voice-play"><svg><use href="#i-pause"/></svg></button><button><svg><use href="#i-replay"/></svg></button><button>›</button><button id="voice-settings"><svg><use href="#i-sliders"/></svg></button><span>2 / 3</span></div>
+      <div class="composer-wrap"><div class="composer"><textarea id="chat-input" rows="2" placeholder="اكتب طلبك..."></textarea><div><button id="attach-file" aria-label="إرفاق"><svg><use href="#i-paperclip"/></svg></button><button id="voice-input" aria-label="إملاء صوتي"><svg><use href="#i-mic"/></svg></button><button class="send" id="send-message" aria-label="إرسال"><svg><use href="#i-send"/></svg></button></div></div><div class="usage-row"><button id="account-button">حسابك</button><span><b id="token-count">0</b> توكن · <span id="usage-percent">0%</span> استهلاك</span></div></div>
+    </section>
+
+    <section class="screen" data-screen="terminal">
+      <div class="panel-tabs"><button class="active" data-panel-tab="terminal">الطرفية</button><button data-panel-tab="problems">المشكلات <b>2</b></button><button data-panel-tab="output">المخرجات</button></div>
+      <div class="panel-view active" data-panel="terminal"><div class="remote-state" id="terminal-state"><span><svg><use href="#i-terminal"/></svg></span><h2>الطرفية تحتاج مساحة عمل متصلة</h2><p>لا يستطيع المتصفح تشغيل أوامر نظام الهاتف. اتصل بمساحة عمل بعيدة موثوقة أو بجسر سطر الآمن على الكمبيوتر.</p><button id="connect-workspace">الاتصال بمساحة عمل</button><small>لا توجد طرفية محلية وهمية.</small></div><div class="terminal-live" id="terminal-live" dir="ltr" hidden><div id="terminal-output"></div><form id="terminal-form"><span>›</span><input id="terminal-input" autocomplete="off" spellcheck="false" aria-label="أمر الطرفية"></form></div></div>
+      <div class="panel-view" data-panel="problems"><div class="problem-summary"><span id="problems-summary">لا توجد مشكلات</span><small>Monaco</small></div><div id="problems-list"></div></div>
+      <div class="panel-view" data-panel="output"><div class="output-copy" id="output-log" dir="ltr"><span>Satr Mobile PWA</span><code>[ready] Local workspace initialized</code><code>[safe] No API credentials in browser</code></div></div>
+      <div class="account-strip"><span>حسابك</span><div><i></i></div><span>الاستهلاك 32%</span></div>
+    </section>
+
+    <nav class="bottom-nav" aria-label="التنقل الرئيسي"><button data-nav="files" class="active"><svg><use href="#i-files"/></svg><span>الملفات</span></button><button data-nav="search"><svg><use href="#i-search"/></svg><span>بحث</span></button><button data-nav="editor" class="center-nav"><i><svg><use href="#i-code"/></svg></i><span>المحرر</span></button><button data-nav="codex"><svg><use href="#i-spark"/></svg><span>كوديكس</span></button><button data-nav="terminal"><svg><use href="#i-terminal"/></svg><span>الطرفية</span></button></nav>
+    <div class="install-banner" id="install-banner" hidden><span>ثبّت سطر على جهازك</span><button id="install-app">تثبيت</button><button id="dismiss-install" aria-label="إخفاء">×</button></div>
+  </main>
+
+  <div class="overlay" id="menu-overlay" hidden><div class="backdrop" data-close-overlay></div><section class="sheet"><header><div><span class="eyebrow">أوامر سطر للموبايل</span><h2>القائمة الرئيسية</h2></div><button data-close-overlay><svg><use href="#i-close"/></svg></button></header><div class="menu-sections" id="menu-sections"></div><p class="disclaimer">الأوامر سياقية؛ وظائف كوديكس والتشغيل والطرفية تطلب اتصالًا آمنًا عند الحاجة.</p></section></div>
+  <div class="overlay" id="voice-overlay" hidden><div class="backdrop" data-close-overlay></div><section class="sheet voice-sheet"><header><div><span class="eyebrow">وضع التعليم الصوتي</span><h2>الصوت والقراءة</h2></div><button data-close-overlay><svg><use href="#i-close"/></svg></button></header><label>اللهجة<select><option>الإماراتية</option><option>السعودية</option><option>المصرية</option><option>العربية الفصحى</option></select></label><div class="two-fields"><label>الجنس<select><option>أنثى</option><option>ذكر</option></select></label><label>الصوت<select><option>صوت طبيعي 1</option><option>صوت طبيعي 2</option></select></label></div><label>سرعة الصوت <output id="rate-output">1.0×</output><input id="rate-range" type="range" min="0.6" max="1.8" step="0.1" value="1"></label><label>مستوى الصوت <output id="volume-output">85%</output><input id="volume-range" type="range" min="0" max="100" value="85"></label><fieldset><legend>قراءة الكود</legend><label><input type="radio" name="code" checked> شرح الكود صوتيًا</label><label><input type="radio" name="code"> قراءة الكود حرفيًا</label><label><input type="radio" name="code"> تجاوز الكود</label></fieldset><p class="disclaimer">الصوت في الربط الكامل سيمر عبر خدمة آمنة. لا يُحفظ مفتاح OpenAI داخل تطبيق الويب.</p></section></div>
+  <div class="overlay" id="connection-overlay" hidden><div class="backdrop" data-close-connection></div><section class="sheet connection-sheet"><header><div><span class="eyebrow">HTTPS / WSS فقط</span><h2>مساحة العمل الآمنة</h2></div><button data-close-connection><svg><use href="#i-close"/></svg></button></header><form id="connection-form"><label>عنوان الجسر أو الخادم<input id="server-url" type="url" dir="ltr" placeholder="https://workspace.example.com" required></label><label>رمز جلسة قصير العمر<input id="session-token" type="password" dir="ltr" autocomplete="off" required></label><button type="submit">اتصال آمن</button><p id="connection-message" class="disclaimer">يُحفظ عنوان الخادم فقط. رمز الجلسة يبقى في الذاكرة ويُمحى عند إغلاق الصفحة.</p></form></section></div>
+  <div class="overlay" id="file-actions-overlay" hidden><div class="backdrop" data-close-file-actions></div><section class="sheet file-actions-sheet"><header><div><span class="eyebrow">إدارة الملف</span><h2 id="file-actions-title" dir="ltr">file.js</h2></div><button data-close-file-actions><svg><use href="#i-close"/></svg></button></header><div><button data-file-action="rename">إعادة التسمية</button><button data-file-action="duplicate">إنشاء نسخة</button><button data-file-action="export">تصدير الملف</button><button class="danger-action" data-file-action="delete">حذف من مساحة سطر</button></div><p class="disclaimer">الحذف وإعادة التسمية هنا يخصان مساحة سطر الداخلية. لا يُحذف ملف الجهاز الأصلي بصمت.</p></section></div>
+  <div class="toast" id="toast" role="status"></div>
+  <script src="../node_modules/monaco-editor/min/vs/loader.js"></script>
+  <script src="app.js"></script>
+  <script type="module" src="runtime.js"></script>
+</body>
+</html>

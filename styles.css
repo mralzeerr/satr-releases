@@ -2052,7 +2052,9 @@ body.mobile-win {
 
 /* ==================== لوحة الإعدادات ==================== */
 .settings-box {
-  width: 420px;
+  width: 460px;
+  max-height: min(760px, calc(100vh - 40px));
+  overflow-y: auto;
 }
 .set-row {
   display: flex;
@@ -2084,6 +2086,17 @@ label.set-row {
   accent-color: var(--accent);
   cursor: pointer;
 }
+.voice-key-settings { margin-top:10px; padding:12px; border:1px solid #2c3b52; border-radius:10px; background:rgba(18,28,44,.72); }
+.set-section-title { margin-bottom:10px; color:#e4e9f3; font-size:13px; font-weight:700; }
+.set-field { display:grid; grid-template-columns:120px minmax(0,1fr); align-items:center; gap:10px; margin-top:8px; color:var(--text-dim); font-size:11.5px; }
+.set-field select,.set-secret-field input { min-width:0; height:32px; border:1px solid #30405a; border-radius:7px; background:var(--bg); color:var(--text); font-family:var(--font-ui); }
+.set-field select { padding:0 9px; }
+.set-secret-field { display:flex; gap:6px; min-width:0; }
+.set-secret-field input { flex:1; padding:0 9px; direction:ltr; font-family:var(--font-mono); }
+.set-secret-field .set-btn { flex:0 0 auto; }
+.set-field-note { display:block; margin-top:9px; color:#7f8da4; font-size:10px; line-height:1.6; }
+.set-field-status { min-height:15px; margin-top:4px; color:var(--green); font-size:10.5px; }
+:root[data-theme="light"] .voice-key-settings { background:#f5f7fb; border-color:#d2d9e5; }
 .set-about {
   margin: 14px 0;
   font-size: 11.5px;
@@ -2416,6 +2429,7 @@ html[dir="ltr"] .chat,html[dir="ltr"] .sidebar { direction:ltr; }
 .voice-slider { display:flex; align-items:center; gap:3px; font-size:10px; }
 .voice-slider input { width:52px; accent-color:#806bff; }
 .voice-learning-controls select { min-width:76px; max-width:126px; height:28px; padding:0 5px; color:#c8d2e3; background:#111c2c; border:1px solid #2a3a52; border-radius:6px; font-family:var(--font-ui); font-size:9.5px; }
+.voice-learning-controls #voice-engine { flex:1 1 150px; max-width:190px; }
 .voice-learning-controls #voice-select { flex:1 1 110px; }
 .ai-voice-note { padding:2px 5px; border:1px solid #39465a; border-radius:4px; color:#8290a6; font-family:var(--font-mono); font-size:8px; }
 ::highlight(satr-voice-current) { color:#fff; background:rgba(128,107,255,.48); }
