@@ -14,6 +14,7 @@ import {
 // ============================================================
 const state = {
   apiKey: null,
+  openaiKey: "",
   model: DEFAULT_MODEL,
   workspace: null,
   openFiles: new Map(), // path -> { model, content, name }
@@ -23,6 +24,12 @@ const state = {
   lang: "ar",
   theme: "dark",
   learnMode: false,
+  voiceLearning: false,
+  voiceRate: 1,
+  voiceVolume: 1,
+  voiceLocale: "auto",
+  voiceGender: "female",
+  voiceName: "",
   ghost: false,
   formatOnSave: true,
   usage: { input: 0, output: 0, cacheCreate: 0, cacheRead: 0, cost: 0, requests: 0 },
@@ -73,6 +80,7 @@ const PRICING = {
 function priceFor(model) {
   // المطابقة الدقيقة أولًا — الموديلات المجانية سعرها صفر ويجب ألا تقع في افتراض أعلى سعر
   const exact = MODELS.find((x) => x.id === model);
+  if (exact?.pricingUnknown) return null;
   if (exact) return { in: exact.in, out: exact.out };
   const m = (model || "").toLowerCase();
   for (const key of Object.keys(PRICING)) {
@@ -82,6 +90,7 @@ function priceFor(model) {
 }
 function costOf(u, model) {
   const p = priceFor(model);
+  if (!p) return 0;
   const inp = u.input_tokens || 0;
   const out = u.output_tokens || 0;
   const cc = u.cache_creation_input_tokens || 0;
@@ -130,6 +139,25 @@ const I18N = {
     enterKey: "الرجاء إدخال المفتاح.",
     verifyFail: "✗ فشل التحقق: ",
     usage: "الاستهلاك",
+    account: "حسابك",
+    commandSearch: "ابحث في المشروع...",
+    menuFile: "ملف",
+    menuEdit: "تحرير",
+    menuSelection: "تحديد",
+    menuView: "عرض",
+    menuGo: "انتقال",
+    menuRun: "تشغيل",
+    menuTerminal: "الطرفية",
+    menuHelp: "مساعدة",
+    editorArea: "المحرر",
+    problems: "المشكلات",
+    output: "المخرجات",
+    debugConsole: "وحدة التصحيح",
+    extensions: "إضافات",
+    smartComplete: "إكمال",
+    noProblems: "لا توجد مشكلات في الملفات المفتوحة.",
+    outputInTerminal: "تظهر مخرجات الأوامر في تبويب الطرفية.",
+    debugUnavailable: "وحدة التصحيح غير منفذة في الإصدار الحالي.",
     statsTitle: "معلومات الاستهلاك",
     totalTokens: "إجمالي التوكنات (كل الجلسات)",
     inputTokens: "توكنات الإدخال",
@@ -268,6 +296,10 @@ const I18N = {
     setOpenrouterKey: "مفتاح OpenRouter (الموديلات المجانية)",
     openrouterKeyPrompt:
       "أدخل مفتاح OpenRouter — أنشئه مجانًا من openrouter.ai/keys (تسجيل بحساب Google/GitHub، بدون بطاقة بنكية)",
+    setOpenaiKey: "مفتاح OpenAI (موديلات GPT)",
+    openaiKeyPrompt: "أدخل مفتاح OpenAI API — أنشئه من platform.openai.com/api-keys",
+    groupOpenAI: "موديلات OpenAI GPT",
+    pricingOpenAI: "راجع تسعير OpenAI",
     freeBadge: "مجاني",
     groupPaid: "الموديلات الأساسية",
     groupFree: "🎁 موديلات مجانية",
@@ -393,6 +425,25 @@ const I18N = {
     enterKey: "Please enter the key.",
     verifyFail: "✗ Verification failed: ",
     usage: "Usage",
+    account: "Account",
+    commandSearch: "Search project...",
+    menuFile: "File",
+    menuEdit: "Edit",
+    menuSelection: "Selection",
+    menuView: "View",
+    menuGo: "Go",
+    menuRun: "Run",
+    menuTerminal: "Terminal",
+    menuHelp: "Help",
+    editorArea: "Editor",
+    problems: "Problems",
+    output: "Output",
+    debugConsole: "Debug Console",
+    extensions: "Extensions",
+    smartComplete: "Complete",
+    noProblems: "No problems in open files.",
+    outputInTerminal: "Command output is available in the Terminal tab.",
+    debugUnavailable: "Debug Console is not implemented in this version.",
     statsTitle: "Usage Info",
     totalTokens: "Total tokens (all sessions)",
     inputTokens: "Input tokens",
@@ -533,6 +584,10 @@ const I18N = {
     setOpenrouterKey: "OpenRouter key (free models)",
     openrouterKeyPrompt:
       "Enter your OpenRouter key — create it free at openrouter.ai/keys (Google/GitHub sign-in, no credit card)",
+    setOpenaiKey: "OpenAI key (GPT models)",
+    openaiKeyPrompt: "Enter your OpenAI API key — create it at platform.openai.com/api-keys",
+    groupOpenAI: "OpenAI GPT models",
+    pricingOpenAI: "See OpenAI pricing",
     freeBadge: "Free",
     groupPaid: "Main models",
     groupFree: "🎁 Free models",
@@ -648,6 +703,10 @@ function applyLang(lang) {
   if (langLabel) langLabel.textContent = lang === "ar" ? "EN" : "ع";
   initModelSelect(); // إعادة بناء القائمة لترجمة عناوين المجموعات (أساسية/مجانية)
   updateUsageUI();
+  if (typeof activeBottomView !== "undefined" && activeBottomView !== "terminal") {
+    renderBottomView(activeBottomView);
+  }
+  if (typeof voiceUi !== "undefined" && voiceUi.locale) initVoiceLearning();
 }
 
 // إجمالي التوكنات (إدخال + إخراج + تخزين مؤقت)
@@ -696,6 +755,8 @@ function renderModelRates() {
     if (m.free) {
       rate.textContent = "🎁 " + t("freeBadge");
       rate.className = "rate-free";
+    } else if (m.pricingUnknown) {
+      rate.textContent = t("pricingOpenAI");
     } else {
       rate.textContent = `$${m.in} / $${m.out}`;
     }
@@ -831,7 +892,8 @@ const el = {
 //  قائمة اختيار الموديل
 // ============================================================
 function modelInfoOf(id) {
-  return MODELS.find((x) => x.id === id) || MODELS.find((x) => id && String(id).startsWith(x.id));
+  return MODELS.find((x) => x.id === id) || MODELS.find((x) => x.apiModel === id)
+    || MODELS.find((x) => id && String(id).startsWith(x.id));
 }
 function modelShort(id) {
   const m = modelInfoOf(id);
@@ -856,6 +918,8 @@ function flashModelBadge() {
 function initModelSelect() {
   el.modelSelect.innerHTML = "";
   const paid = MODELS.filter((m) => !m.free);
+  const openai = paid.filter((m) => m.provider === "openai");
+  const main = paid.filter((m) => m.provider !== "openai");
   const free = MODELS.filter((m) => m.free);
   const addGroup = (label, models) => {
     const group = document.createElement("optgroup");
@@ -868,7 +932,8 @@ function initModelSelect() {
     }
     el.modelSelect.appendChild(group);
   };
-  addGroup(t("groupPaid"), paid);
+  addGroup(t("groupPaid"), main);
+  addGroup(t("groupOpenAI"), openai);
   addGroup(t("groupFree"), free);
   el.modelSelect.value = state.model;
   updateModelBadge();
@@ -879,6 +944,7 @@ function keyForModel(id) {
   const provider = providerOf(id);
   if (provider === "moonshot") return state.moonshotKey;
   if (provider === "openrouter") return state.openrouterKey;
+  if (provider === "openai") return state.openaiKey;
   return state.apiKey;
 }
 async function promptMoonshotKey() {
@@ -895,6 +961,13 @@ async function promptOpenrouterKey() {
   await window.api.setConfig({ openrouterKey: key });
   return true;
 }
+async function promptOpenaiKey() {
+  const key = await askString(t("openaiKeyPrompt"), state.openaiKey || "", true);
+  if (!key) return false;
+  state.openaiKey = key;
+  await window.api.setConfig({ openaiKey: key });
+  return true;
+}
 async function ensureModelKey() {
   const provider = providerOf(state.model);
   // من دخل بالمسار المجاني ثم اختار موديل Claude: نعرض شاشة إدخال مفتاح Anthropic
@@ -906,6 +979,7 @@ async function ensureModelKey() {
     return false;
   }
   if (provider === "moonshot" && !state.moonshotKey) return promptMoonshotKey();
+  if (provider === "openai" && !state.openaiKey) return promptOpenaiKey();
   if (provider === "openrouter") {
     // تنبيه لمرة واحدة عند أول اختيار لموديل مجاني: الجودة، الازدحام، والخصوصية
     if (!state.freeNoticeSeen) {
@@ -920,6 +994,16 @@ async function ensureModelKey() {
 
 el.modelSelect.addEventListener("change", async () => {
   state.model = el.modelSelect.value;
+  if (state.voiceLearning && providerOf(state.model) !== "openai") {
+    state.voiceLearning = false;
+    stopVoiceReading();
+    updateSpeechControls();
+    await window.api.setConfig({ voiceLearning: false });
+    showNotice(menuLabel(
+      "توقف التعليم الصوتي لأن النموذج الجديد لا يستخدم مفتاح OpenAI.",
+      "Voice learning stopped because the new model does not use an OpenAI key.",
+    ));
+  }
   await window.api.setConfig({ model: state.model });
   updateModelBadge();
   renderModelRates();
@@ -936,10 +1020,17 @@ async function boot() {
   if (cfg.model && MODELS.some((m) => m.id === cfg.model)) state.model = cfg.model;
   initModelSelect();
   state.learnMode = !!cfg.learnMode;
+  state.voiceLearning = !!cfg.voiceLearning && state.learnMode && providerOf(state.model) === "openai";
+  state.voiceRate = Math.max(.6, Math.min(1.8, Number(cfg.voiceRate) || 1));
+  state.voiceVolume = Number.isFinite(Number(cfg.voiceVolume)) ? Math.max(0, Math.min(1, Number(cfg.voiceVolume))) : 1;
+  state.voiceLocale = cfg.voiceLocale || "auto";
+  state.voiceGender = cfg.voiceGender || "female";
+  state.voiceName = cfg.voiceName || "";
   state.ghost = !!cfg.ghost;
   state.groqKey = cfg.groqKey || "";
   state.moonshotKey = cfg.moonshotKey || "";
   state.openrouterKey = cfg.openrouterKey || "";
+  state.openaiKey = cfg.openaiKey || "";
   state.freeNoticeSeen = !!cfg.freeNoticeSeen;
   state.crashReports = cfg.crashReports === true;
   state.crashAsked = !!cfg.crashAsked;
@@ -956,8 +1047,8 @@ async function boot() {
   applyLang(cfg.lang || "ar");
   applyTheme(cfg.theme || "dark");
   initSplitters(cfg.layout);
-  // الدخول بمفتاح Anthropic، أو بمفتاح OpenRouter وحده (مسار البدء المجاني)
-  if (cfg.apiKey || cfg.openrouterKey) {
+  // الدخول ممكن بأي مفتاح أساسي محفوظ: Anthropic أو OpenRouter أو OpenAI
+  if (cfg.apiKey || cfg.openrouterKey || cfg.openaiKey) {
     state.apiKey = cfg.apiKey || null;
     if (cfg.workspace) state.workspace = cfg.workspace;
     await enterApp();
@@ -1043,6 +1134,11 @@ const btnCloseFolder = document.getElementById("btn-close-folder");
 
 function updateWsUI() {
   el.wsName.textContent = state.workspace || "";
+  const projectName = state.workspace ? baseName(state.workspace) : "Satr";
+  const projectTitle = document.getElementById("ws-project-name");
+  const sidebarTitle = document.getElementById("sidebar-project-name");
+  if (projectTitle) projectTitle.textContent = projectName;
+  if (sidebarTitle) sidebarTitle.textContent = projectName;
   btnCloseFolder.style.display = state.workspace ? "" : "none";
 }
 
@@ -1267,6 +1363,9 @@ function activateFile(filePath) {
       smoothScrolling: true,
       inlineSuggest: { enabled: true },
     });
+    monacoEditor.onDidChangeCursorPosition(updateEditorStatus);
+    monacoEditor.onDidChangeModel(updateEditorStatus);
+    monaco.editor.onDidChangeMarkers(refreshDiagnostics);
     // Ctrl+K: تحرير مباشر بالذكاء
     monacoEditor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyK, () => openInlineEdit());
     setupGhostProvider();
@@ -1278,6 +1377,8 @@ function activateFile(filePath) {
   });
   renderTabs();
   updateGutter(filePath);
+  updateEditorStatus();
+  refreshDiagnostics();
 }
 
 function renderTabs() {
@@ -1316,9 +1417,90 @@ function closeFile(path) {
       state.activeFile = null;
       if (monacoEditor) monacoEditor.setModel(null);
       el.editorPlaceholder.style.display = "flex";
+      updateEditorStatus();
+      refreshDiagnostics();
     }
   }
   renderTabs();
+}
+
+let activeBottomView = "terminal";
+
+function currentMarkers() {
+  if (!monaco) return [];
+  const markers = [];
+  for (const file of state.openFiles.values()) {
+    markers.push(...monaco.editor.getModelMarkers({ resource: file.model.uri }));
+  }
+  return markers;
+}
+
+function updateEditorStatus() {
+  const position = document.getElementById("status-position");
+  const language = document.getElementById("status-language");
+  const eol = document.getElementById("status-eol");
+  const model = monacoEditor?.getModel();
+  const cursor = monacoEditor?.getPosition();
+  if (position) position.textContent = cursor ? `Ln ${cursor.lineNumber}, Col ${cursor.column}` : "Ln 1, Col 1";
+  if (language) language.textContent = model ? model.getLanguageId() : "Plain Text";
+  if (eol) eol.textContent = model?.getEOL() === "\r\n" ? "CRLF" : "LF";
+}
+
+function refreshDiagnostics() {
+  const markers = currentMarkers();
+  const errors = markers.filter((m) => m.severity === monaco?.MarkerSeverity.Error).length;
+  const warnings = markers.filter((m) => m.severity === monaco?.MarkerSeverity.Warning).length;
+  const set = (id, value) => {
+    const node = document.getElementById(id);
+    if (node) node.textContent = String(value);
+  };
+  set("status-errors", errors);
+  set("status-warnings", warnings);
+  set("problem-count", errors + warnings);
+  if (activeBottomView === "problems") renderBottomView("problems");
+}
+
+function renderBottomView(view) {
+  activeBottomView = view;
+  const terminal = document.getElementById("term-container");
+  const alternate = document.getElementById("bottom-alt-view");
+  document.querySelectorAll("[data-bottom-view]").forEach((node) => {
+    node.classList.toggle("active", node.dataset.bottomView === view);
+  });
+  terminal.style.display = view === "terminal" ? "block" : "none";
+  alternate.style.display = view === "terminal" ? "none" : "block";
+  if (view === "terminal") {
+    requestAnimationFrame(() => {
+      const tt = terms.get(activeTermId);
+      try { tt?.fit.fit(); } catch {}
+    });
+    return;
+  }
+  alternate.innerHTML = "";
+  if (view === "problems") {
+    const markers = currentMarkers();
+    if (!markers.length) {
+      alternate.textContent = t("noProblems");
+      return;
+    }
+    for (const marker of markers) {
+      const row = document.createElement("div");
+      row.className = "problem-row " + (marker.severity === monaco.MarkerSeverity.Error ? "error" : "warning");
+      const message = document.createElement("span");
+      message.textContent = marker.message;
+      const location = document.createElement("span");
+      location.dir = "ltr";
+      location.textContent = `${marker.resource.path.split("/").pop()}:${marker.startLineNumber}:${marker.startColumn}`;
+      row.append(message, location);
+      alternate.appendChild(row);
+    }
+  } else if (view === "output") {
+    const output = document.createElement("pre");
+    output.className = "terminal-output-log";
+    output.dir = "ltr";
+    output.textContent = terminalOutputLog.join("");
+    alternate.appendChild(output);
+  }
 }
 
 async function saveActiveFile() {
@@ -1401,8 +1583,13 @@ document.getElementById("set-ghost").addEventListener("change", async (e) => {
 });
 document.getElementById("set-learn").addEventListener("change", async (e) => {
   state.learnMode = e.target.checked;
+  if (!state.learnMode && state.voiceLearning) {
+    state.voiceLearning = false;
+    stopVoiceReading();
+    updateSpeechControls();
+  }
   updateLearnBtn();
-  await window.api.setConfig({ learnMode: state.learnMode });
+  await window.api.setConfig({ learnMode: state.learnMode, voiceLearning: state.voiceLearning });
 });
 document.getElementById("set-live").addEventListener("change", async (e) => {
   state.liveWrite = e.target.checked;
@@ -1437,6 +1624,10 @@ document.getElementById("set-moonshot-key").addEventListener("click", async () =
 document.getElementById("set-openrouter-key").addEventListener("click", async () => {
   closeSettings();
   await promptOpenrouterKey();
+});
+document.getElementById("set-openai-key").addEventListener("click", async () => {
+  closeSettings();
+  await promptOpenaiKey();
 });
 
 // تبديل اللغة
@@ -1606,6 +1797,7 @@ async function reloadIfOpen(filePath) {
 //  الطرفية — xterm.js بتبويبات متعددة
 // ============================================================
 const terms = new Map(); // tabId -> { term, fit, wrap, name }
+const terminalOutputLog = [];
 const procToTab = new Map(); // معرّف العملية -> التبويب الذي أطلقها
 let termCounter = 0;
 let activeTermId = null;
@@ -1637,13 +1829,16 @@ function createTerminalTab(activate = true) {
     fontSize: 13,
     theme: xtermTheme(),
     convertEol: true, // يحوّل \n إلى \r\n تلقائيًا
-    disableStdin: true, // الإدخال عبر حقل الأوامر أسفل الطرفية
+    disableStdin: false,
+    cursorBlink: true,
     scrollback: 5000,
   });
   const fit = new window.FitAddon.FitAddon();
   term.loadAddon(fit);
   term.open(wrap);
-  terms.set(id, { term, fit, wrap, name: `${t("termTab")} ${termCounter}` });
+  terms.set(id, { term, fit, wrap, name: `${t("termTab")} ${termCounter}`, input: "", busy: false });
+  term.onData((data) => handleTerminalData(id, data));
+  term.write("$ ");
   renderTermTabs();
   if (activate) activateTermTab(id);
   return id;
@@ -1683,6 +1878,55 @@ function closeTerminalTab(id) {
   }
 }
 
+function cycleTerminal(step) {
+  const ids = [...terms.keys()];
+  if (ids.length < 2) return;
+  const index = Math.max(0, ids.indexOf(activeTermId));
+  activateTermTab(ids[(index + step + ids.length) % ids.length]);
+}
+
+async function renameCurrentTerminal() {
+  const current = terms.get(activeTermId);
+  if (!current) return;
+  const name = await askString(menuLabel("اسم الطرفية:", "Terminal name:"), current.name);
+  if (!name) return;
+  current.name = name.trim();
+  renderTermTabs();
+}
+
+async function terminateTerminal(id) {
+  if (!id || !terms.has(id)) return;
+  for (const [processId, tabId] of [...procToTab]) {
+    if (tabId === id) await window.api.killCommand(processId);
+  }
+  closeTerminalTab(id);
+}
+
+async function terminateAllTerminals() {
+  for (const processId of await window.api.listCommands()) await window.api.killCommand(processId);
+  for (const id of [...terms.keys()]) {
+    const tt = terms.get(id);
+    tt?.term.dispose();
+    tt?.wrap.remove();
+    terms.delete(id);
+  }
+  activeTermId = null;
+  createTerminalTab();
+}
+
+function toggleTerminalPanel(force) {
+  const panel = document.querySelector(".terminal-panel");
+  const splitter = document.getElementById("split-term");
+  const shouldShow = force === undefined ? panel.style.display === "none" : force;
+  panel.style.display = shouldShow ? "flex" : "none";
+  splitter.style.display = shouldShow ? "" : "none";
+  if (shouldShow) {
+    renderBottomView("terminal");
+    requestAnimationFrame(() => terms.get(activeTermId)?.term.focus());
+  }
+  monacoEditor?.layout();
+}
+
 function renderTermTabs() {
   el.termTabs.innerHTML = "";
   for (const [tid, tt] of terms) {
@@ -1711,12 +1955,79 @@ const ANSI = { cmd: "\x1b[1;34m", err: "\x1b[31m", dim: "\x1b[2m", reset: "\x1b[
 function writeTerm(tabId, text, cls) {
   const tt = terms.get(tabId) || terms.get(activeTermId);
   if (!tt) return;
+  terminalOutputLog.push(String(text));
+  if (terminalOutputLog.length > 500) terminalOutputLog.splice(0, terminalOutputLog.length - 500);
+  if (activeBottomView === "output") renderBottomView("output");
   tt.term.write(cls && ANSI[cls] ? ANSI[cls] + text + ANSI.reset : text);
 }
 
 // واجهة مبسطة تكتب في التبويب النشط (تستخدمها بقية الواجهة)
 function appendTerminal(text, cls) {
   writeTerm(activeTermId, text, cls);
+}
+
+function replaceTerminalInput(tt, next) {
+  const previous = tt.input || "";
+  if (previous) tt.term.write("\b \b".repeat(previous.length));
+  tt.input = next;
+  if (next) tt.term.write(next);
+}
+
+function handleTerminalData(tabId, data) {
+  const tt = terms.get(tabId);
+  if (!tt || tabId !== activeTermId) return;
+  if (tt.busy) {
+    if (data === "\u0003") {
+      for (const [processId, processTab] of procToTab) {
+        if (processTab === tabId && processId.startsWith("user-")) window.api.killCommand(processId);
+      }
+      tt.term.write("^C\r\n");
+    }
+    return;
+  }
+  if (data === "\r") {
+    const cmd = (tt.input || "").trim();
+    tt.term.write("\r\n");
+    tt.input = "";
+    if (cmd) executeTerminalCommand(cmd, tabId);
+    else tt.term.write("$ ");
+    return;
+  }
+  if (data === "\u007f") {
+    if (tt.input) {
+      tt.input = tt.input.slice(0, -1);
+      tt.term.write("\b \b");
+    }
+    return;
+  }
+  if (data === "\u001b[A" || data === "\u001b[B") {
+    if (data === "\u001b[A" && termHistIdx > 0) termHistIdx--;
+    else if (data === "\u001b[B" && termHistIdx < termHistory.length) termHistIdx++;
+    replaceTerminalInput(tt, termHistory[termHistIdx] || "");
+    return;
+  }
+  if (data === "\u0003") {
+    replaceTerminalInput(tt, "");
+    tt.term.write("^C\r\n$ ");
+    return;
+  }
+  const printable = data.replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "");
+  if (printable) {
+    tt.input += printable;
+    tt.term.write(printable);
+  }
+}
+
+async function executeTerminalCommand(cmd, tabId = activeTermId) {
+  termHistory.push(cmd);
+  termHistIdx = termHistory.length;
+  hideFixButton();
+  const id = "user-" + Date.now();
+  const tt = terms.get(tabId);
+  if (tt) tt.busy = true;
+  procToTab.set(id, tabId);
+  userCmds.set(id, cmd);
+  await window.api.runCommand({ id, command: cmd, cwd: state.workspace || undefined });
 }
 
 function setupTerminalListeners() {
@@ -1731,8 +2042,11 @@ function setupTerminalListeners() {
     }
   });
   window.api.onTermExit((d) => {
+    const finishedTabId = procToTab.get(d.id);
+    const finishedTab = terms.get(finishedTabId) || terms.get(activeTermId);
+    if (finishedTab && d.id?.startsWith("user-")) finishedTab.busy = false;
     writeTerm(
-      procToTab.get(d.id),
+      finishedTabId,
       `\n[انتهى — كود الخروج: ${d.code}]\n`,
       d.code === 0 ? "dim" : "err",
     );
@@ -1746,6 +2060,7 @@ function setupTerminalListeners() {
       userCmds.delete(d.id);
       userOutputs.delete(d.id);
     }
+    if (finishedTab) finishedTab.term.write("$ ");
   });
   const panel = document.querySelector(".terminal-panel");
   new ResizeObserver(() => {
@@ -1760,7 +2075,11 @@ function setupTerminalListeners() {
 document.getElementById("btn-new-term").addEventListener("click", () => createTerminalTab());
 document.getElementById("btn-clear-term").addEventListener("click", () => {
   const tt = terms.get(activeTermId);
-  if (tt) tt.term.clear();
+  if (tt) {
+    tt.term.clear();
+    tt.input = "";
+    tt.term.write("$ ");
+  }
 });
 
 // طرفية تفاعلية: كتابة الأوامر وتنفيذها
@@ -1773,7 +2092,7 @@ document.querySelector(".terminal-panel").addEventListener("click", (e) => {
   if (e.target.closest(".icon-btn") || e.target.closest(".term-tab")) return;
   const tt = terms.get(activeTermId);
   if (tt && tt.term.hasSelection()) return;
-  termInput.focus();
+  if (tt) tt.term.focus();
 });
 
 termInput.addEventListener("keydown", async (e) => {
@@ -1781,15 +2100,9 @@ termInput.addEventListener("keydown", async (e) => {
     const cmd = termInput.value.trim();
     if (!cmd) return;
     termInput.value = "";
-    termHistory.push(cmd);
-    termHistIdx = termHistory.length;
     const tabId = activeTermId;
     writeTerm(tabId, `\n$ ${cmd}\n`, "cmd");
-    hideFixButton();
-    const id = "user-" + Date.now();
-    procToTab.set(id, tabId);
-    userCmds.set(id, cmd);
-    await window.api.runCommand({ id, command: cmd, cwd: state.workspace || undefined });
+    await executeTerminalCommand(cmd, tabId);
   } else if (e.key === "ArrowUp") {
     e.preventDefault();
     if (termHistIdx > 0) {
@@ -1806,6 +2119,19 @@ termInput.addEventListener("keydown", async (e) => {
       termInput.value = "";
     }
   }
+});
+
+document.querySelectorAll("[data-bottom-view]").forEach((button) => {
+  button.addEventListener("click", () => renderBottomView(button.dataset.bottomView));
+});
+
+document.getElementById("btn-max-term").addEventListener("click", () => {
+  const panel = document.querySelector(".terminal-panel");
+  const expanded = panel.classList.toggle("maximized");
+  panel.style.height = expanded ? `${Math.max(360, Math.floor(window.innerHeight * 0.62))}px` : `${layoutState.termH || 250}px`;
+  requestAnimationFrame(() => {
+    try { terms.get(activeTermId)?.fit.fit(); } catch {}
+  });
 });
 
 // ============================================================
@@ -2085,10 +2411,11 @@ function parentDir(p) {
 }
 
 // بديل prompt() غير المدعوم في Electron
-function askString(title, defaultValue = "") {
+function askString(title, defaultValue = "", secret = false) {
   return new Promise((resolve) => {
     modalResolve = resolve;
     modalTitle.textContent = title;
+    modalInput.type = secret ? "password" : "text";
     modalInput.value = defaultValue;
     modalOverlay.style.display = "flex";
     requestAnimationFrame(() => {
@@ -2601,7 +2928,7 @@ function addUserMessage(text, imageUrls) {
   scrollChat();
 }
 
-function addAiText(text) {
+function addAiText(text, options = {}) {
   const div = document.createElement("div");
   div.className = "msg ai";
   const content = document.createElement("div");
@@ -2610,7 +2937,422 @@ function addAiText(text) {
   div.appendChild(content);
   el.chatLog.appendChild(div);
   scrollChat();
+  if (options.speak && state.learnMode && state.voiceLearning) startVoiceReading(content);
+  return content;
 }
+
+// ============================================================
+//  التعليم الصوتي المباشر — صوت طبيعي عبر OpenAI Audio API بالمفتاح الحالي
+// ============================================================
+const voiceUi = {
+  button: document.getElementById("btn-voice-learn"),
+  controls: document.getElementById("voice-learning-controls"),
+  pause: document.getElementById("voice-pause"),
+  replay: document.getElementById("voice-replay"),
+  previous: document.getElementById("voice-prev"),
+  next: document.getElementById("voice-next"),
+  position: document.getElementById("voice-position"),
+  rate: document.getElementById("voice-rate"),
+  volume: document.getElementById("voice-volume"),
+  locale: document.getElementById("voice-locale"),
+  gender: document.getElementById("voice-gender"),
+  voice: document.getElementById("voice-select"),
+};
+let speechSegments = [];
+let speechIndex = -1;
+let speechGeneration = 0;
+let speechPaused = false;
+let speechMessage = null;
+let fallbackSpeechNode = null;
+let speechAudioContext = null;
+let speechSource = null;
+let speechGain = null;
+let speechAbort = null;
+const speechAudioCache = new Map();
+
+function ensureSpeechAudioContext() {
+  if (!speechAudioContext) speechAudioContext = new AudioContext();
+  return speechAudioContext;
+}
+
+function speechTextRange(root, start, end) {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const range = document.createRange();
+  let offset = 0;
+  let startNode = null;
+  let endNode = null;
+  let startOffset = 0;
+  let endOffset = 0;
+  while (walker.nextNode()) {
+    const node = walker.currentNode;
+    const next = offset + node.nodeValue.length;
+    if (!startNode && start <= next) {
+      startNode = node;
+      startOffset = Math.max(0, start - offset);
+    }
+    if (end <= next) {
+      endNode = node;
+      endOffset = Math.max(0, end - offset);
+      break;
+    }
+    offset = next;
+  }
+  if (!startNode || !endNode) return null;
+  range.setStart(startNode, Math.min(startOffset, startNode.nodeValue.length));
+  range.setEnd(endNode, Math.min(endOffset, endNode.nodeValue.length));
+  return range;
+}
+
+function collectSpeechSegments(content) {
+  const segments = [];
+  const blocks = content.querySelectorAll(".md p, .md h2, .md h3, .md h4, .md h5, .md li, .code-wrap pre");
+  let paragraph = 0;
+  for (const block of blocks) {
+    const text = block.textContent || "";
+    const matches = [...text.matchAll(/[^.!?؟؛;\n]+(?:[.!?؟؛;]+|$)/g)];
+    for (const match of matches) {
+      const raw = match[0];
+      const leading = raw.search(/\S/);
+      if (leading < 0) continue;
+      const trailing = raw.length - raw.trimEnd().length;
+      const start = match.index + leading;
+      const end = match.index + raw.length - trailing;
+      const spoken = text.slice(start, end).trim();
+      if (!spoken) continue;
+      let chunkStart = 0;
+      while (chunkStart < spoken.length) {
+        let chunkEnd = Math.min(spoken.length, chunkStart + 3800);
+        if (chunkEnd < spoken.length) {
+          const boundary = spoken.lastIndexOf(" ", chunkEnd);
+          if (boundary > chunkStart + 1000) chunkEnd = boundary;
+        }
+        const chunk = spoken.slice(chunkStart, chunkEnd).trim();
+        if (chunk) {
+          const localStart = start + chunkStart;
+          segments.push({ text: chunk, range: speechTextRange(block, localStart, localStart + chunk.length), block, paragraph });
+        }
+        chunkStart = chunkEnd;
+      }
+    }
+    paragraph++;
+  }
+  return segments;
+}
+
+function clearSpeechHighlight() {
+  if (window.CSS?.highlights) CSS.highlights.delete("satr-voice-current");
+  fallbackSpeechNode?.classList.remove("voice-sentence-fallback");
+  fallbackSpeechNode = null;
+  speechMessage?.classList.remove("voice-reading");
+}
+
+function highlightSpeechSegment(segment) {
+  clearSpeechHighlight();
+  speechMessage = segment.block.closest(".msg.ai");
+  speechMessage?.classList.add("voice-reading");
+  if (segment.range && window.CSS?.highlights && window.Highlight) {
+    CSS.highlights.set("satr-voice-current", new Highlight(segment.range));
+  } else {
+    fallbackSpeechNode = segment.block;
+    fallbackSpeechNode.classList.add("voice-sentence-fallback");
+  }
+  segment.block.scrollIntoView({ block: "nearest", behavior: "smooth" });
+}
+
+const CLOUD_VOICES = {
+  female: ["coral", "nova", "shimmer", "marin"],
+  male: ["onyx", "echo", "ash", "cedar"],
+  neutral: ["alloy", "sage", "ballad", "verse", "fable"],
+};
+
+function currentCloudVoice() {
+  const voices = CLOUD_VOICES[state.voiceGender] || CLOUD_VOICES.female;
+  return voices.includes(state.voiceName) ? state.voiceName : voices[0];
+}
+
+function cloudSpeechInstructions(text) {
+  const automaticLocale = /\p{Script=Arabic}/u.test(text) ? "ar-SA" : "en-US";
+  const locale = state.voiceLocale === "auto" ? automaticLocale : state.voiceLocale;
+  const accents = {
+    "ar-SA": "تحدث بعربية سعودية طبيعية وواضحة",
+    "ar-AE": "تحدث بعربية إماراتية طبيعية وواضحة",
+    "ar-EG": "تحدث بعربية مصرية طبيعية وواضحة",
+    "en-US": "Speak in a natural, clear American English accent",
+    "en-GB": "Speak in a natural, clear British English accent",
+  };
+  const genders = {
+    female: "استخدم أداءً صوتيًا أنثويًا طبيعيًا ودافئًا",
+    male: "استخدم أداءً صوتيًا ذكوريًا طبيعيًا ودافئًا",
+    neutral: "استخدم أداءً صوتيًا محايدًا وطبيعيًا",
+  };
+  return `${accents[locale] || accents[automaticLocale]}. ${genders[state.voiceGender] || genders.female}. اقرأ النص كما هو بأسلوب معلّم هادئ وتفاعلي، وبدّل نطق العربية والإنجليزية بطلاقة عند اجتماعهما.`;
+}
+
+function updateSpeechControls() {
+  voiceUi.button.classList.toggle("toggled-on", state.voiceLearning);
+  voiceUi.button.setAttribute("aria-pressed", String(state.voiceLearning));
+  voiceUi.controls.style.display = state.voiceLearning ? "flex" : "none";
+  voiceUi.pause.textContent = speechPaused ? "▶" : "⏸";
+  voiceUi.pause.classList.toggle("active", speechPaused);
+  voiceUi.pause.disabled = speechIndex < 0 || !speechSource;
+  voiceUi.position.textContent = speechIndex >= 0 && speechSegments.length ? `${speechIndex + 1}/${speechSegments.length}` : "—";
+  voiceUi.previous.disabled = speechIndex <= 0;
+  voiceUi.next.disabled = speechIndex < 0 || speechIndex >= speechSegments.length - 1;
+  voiceUi.replay.disabled = speechIndex < 0;
+}
+
+function stopVoiceReading(clear = true) {
+  speechGeneration++;
+  speechAbort?.abort();
+  speechAbort = null;
+  if (speechSource) {
+    speechSource.onended = null;
+    try { speechSource.stop(); } catch {}
+    speechSource.disconnect();
+    speechSource = null;
+  }
+  speechGain?.disconnect();
+  speechGain = null;
+  speechPaused = false;
+  clearSpeechHighlight();
+  if (clear) {
+    speechSegments = [];
+    speechIndex = -1;
+    speechMessage = null;
+  }
+  updateSpeechControls();
+}
+
+async function speakSpeechSegment(index) {
+  if (!state.voiceLearning || !speechSegments.length) return;
+  if (providerOf(state.model) !== "openai" || !keyForModel(state.model)) {
+    showNotice(menuLabel(
+      "التعليم الصوتي الطبيعي يستخدم مفتاح OpenAI نفسه؛ اختر نموذج OpenAI وأدخل مفتاحه الحالي.",
+      "Natural voice learning uses the same OpenAI key; select an OpenAI model and enter its current key.",
+    ));
+    return;
+  }
+  speechGeneration++;
+  const generation = speechGeneration;
+  speechAbort?.abort();
+  if (speechSource) {
+    speechSource.onended = null;
+    try { speechSource.stop(); } catch {}
+    speechSource.disconnect();
+    speechSource = null;
+  }
+  speechGain?.disconnect();
+  speechGain = null;
+  speechPaused = false;
+  speechIndex = Math.max(0, Math.min(index, speechSegments.length - 1));
+  const segment = speechSegments[speechIndex];
+  highlightSpeechSegment(segment);
+  updateSpeechControls();
+  voiceUi.position.textContent = `… ${speechIndex + 1}/${speechSegments.length}`;
+
+  const cacheKey = JSON.stringify([
+    segment.text,
+    currentCloudVoice(),
+    state.voiceLocale,
+    state.voiceGender,
+    state.voiceRate,
+  ]);
+  let audioBytes = speechAudioCache.get(cacheKey);
+  try {
+    if (!audioBytes) {
+      speechAbort = new AbortController();
+      const response = await fetch("https://api.openai.com/v1/audio/speech", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${keyForModel(state.model)}`,
+          "Content-Type": "application/json",
+          Accept: "audio/wav",
+        },
+        body: JSON.stringify({
+          model: "gpt-4o-mini-tts",
+          voice: currentCloudVoice(),
+          input: segment.text,
+          instructions: cloudSpeechInstructions(segment.text),
+          response_format: "wav",
+          stream_format: "audio",
+          speed: state.voiceRate,
+        }),
+        signal: speechAbort.signal,
+      });
+      if (!response.ok) {
+        const detail = await response.json().catch(() => ({}));
+        throw new Error(detail?.error?.message || `HTTP ${response.status}`);
+      }
+      audioBytes = await response.arrayBuffer();
+      if (audioBytes.byteLength < 44) throw new Error(menuLabel("استجابة الصوت فارغة أو غير مكتملة.", "The audio response was empty or incomplete."));
+      speechAudioCache.set(cacheKey, audioBytes);
+      if (speechAudioCache.size > 40) speechAudioCache.delete(speechAudioCache.keys().next().value);
+    }
+    if (generation !== speechGeneration) return;
+    const context = ensureSpeechAudioContext();
+    if (context.state === "suspended") await context.resume();
+    const decoded = await context.decodeAudioData(audioBytes.slice(0));
+    if (generation !== speechGeneration) return;
+    speechSource = context.createBufferSource();
+    speechGain = context.createGain();
+    speechGain.gain.value = state.voiceVolume;
+    speechSource.buffer = decoded;
+    speechSource.connect(speechGain);
+    speechGain.connect(context.destination);
+    speechSource.onended = () => {
+      if (generation !== speechGeneration) return;
+      speechSource = null;
+      speechGain?.disconnect();
+      speechGain = null;
+      if (speechIndex < speechSegments.length - 1) speakSpeechSegment(speechIndex + 1);
+      else {
+        clearSpeechHighlight();
+        speechPaused = false;
+        updateSpeechControls();
+      }
+    };
+    updateSpeechControls();
+    speechSource.start();
+  } catch (error) {
+    if (generation !== speechGeneration || error.name === "AbortError") return;
+    speechSource = null;
+    speechGain = null;
+    showNotice(menuLabel(`تعذر إنشاء الصوت الطبيعي: ${error.message}`, `Natural voice generation failed: ${error.message}`));
+    clearSpeechHighlight();
+    updateSpeechControls();
+  } finally {
+    if (generation === speechGeneration) speechAbort = null;
+  }
+}
+
+function startVoiceReading(content) {
+  if (!state.voiceLearning || !state.learnMode || !content) return;
+  const segments = collectSpeechSegments(content);
+  if (!segments.length) return;
+  stopVoiceReading();
+  speechSegments = segments;
+  speechIndex = 0;
+  speakSpeechSegment(0);
+}
+
+function renderCloudVoices() {
+  voiceUi.voice.innerHTML = "";
+  const voices = CLOUD_VOICES[state.voiceGender] || CLOUD_VOICES.female;
+  for (const voice of voices) {
+    const option = document.createElement("option");
+    option.value = voice;
+    option.textContent = voice[0].toUpperCase() + voice.slice(1);
+    voiceUi.voice.appendChild(option);
+  }
+  voiceUi.voice.value = voices.includes(state.voiceName) ? state.voiceName : voices[0];
+  state.voiceName = voiceUi.voice.value;
+}
+
+function renderVoiceLocales() {
+  const locales = [
+    ["auto", menuLabel("تلقائي عربي/إنجليزي", "Auto Arabic/English")],
+    ["ar-SA", menuLabel("العربية — السعودية", "Arabic — Saudi Arabia")],
+    ["ar-AE", menuLabel("العربية — الإمارات", "Arabic — UAE")],
+    ["ar-EG", menuLabel("العربية — مصر", "Arabic — Egypt")],
+    ["en-US", "English — US"],
+    ["en-GB", "English — UK"],
+  ];
+  voiceUi.locale.innerHTML = "";
+  for (const [value, label] of locales) {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = label;
+    voiceUi.locale.appendChild(option);
+  }
+  voiceUi.locale.value = locales.some(([value]) => value === state.voiceLocale) ? state.voiceLocale : "auto";
+}
+
+function initVoiceLearning() {
+  voiceUi.rate.value = String(state.voiceRate);
+  voiceUi.volume.value = String(state.voiceVolume);
+  renderVoiceLocales();
+  const genders = [
+    ["female", menuLabel("أنثوي", "Feminine")],
+    ["male", menuLabel("ذكوري", "Masculine")],
+    ["neutral", menuLabel("محايد", "Neutral")],
+  ];
+  voiceUi.gender.replaceChildren(...genders.map(([value, label]) => {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = label;
+    return option;
+  }));
+  voiceUi.gender.value = genders.some(([value]) => value === state.voiceGender) ? state.voiceGender : "female";
+  renderCloudVoices();
+  updateSpeechControls();
+}
+
+async function toggleVoiceLearning() {
+  if (!state.voiceLearning && providerOf(state.model) !== "openai") {
+    showNotice(menuLabel(
+      "اختر نموذج OpenAI لاستخدام مفتاحه نفسه في التعليم الصوتي الطبيعي.",
+      "Select an OpenAI model to use its same key for natural voice learning.",
+    ));
+    return;
+  }
+  if (!state.voiceLearning && !(await ensureModelKey())) return;
+  state.voiceLearning = !state.voiceLearning;
+  if (state.voiceLearning && !state.learnMode) {
+    state.learnMode = true;
+    updateLearnBtn();
+  }
+  if (!state.voiceLearning) stopVoiceReading();
+  window.api.setConfig({ learnMode: state.learnMode, voiceLearning: state.voiceLearning });
+  updateSpeechControls();
+  if (state.voiceLearning) {
+    const lastContent = [...el.chatLog.querySelectorAll(".msg.ai .content")].pop();
+    if (lastContent) startVoiceReading(lastContent);
+  }
+}
+
+voiceUi.button.addEventListener("click", toggleVoiceLearning);
+voiceUi.pause.addEventListener("click", async () => {
+  if (!speechSource || !speechAudioContext || speechIndex < 0) return;
+  if (speechPaused) await speechAudioContext.resume();
+  else await speechAudioContext.suspend();
+  speechPaused = !speechPaused;
+  updateSpeechControls();
+});
+voiceUi.previous.addEventListener("click", () => speakSpeechSegment(speechIndex - 1));
+voiceUi.next.addEventListener("click", () => speakSpeechSegment(speechIndex + 1));
+voiceUi.replay.addEventListener("click", () => {
+  if (speechIndex < 0) return;
+  const paragraph = speechSegments[speechIndex].paragraph;
+  const first = speechSegments.findIndex((segment) => segment.paragraph === paragraph);
+  speakSpeechSegment(Math.max(0, first));
+});
+voiceUi.rate.addEventListener("input", () => {
+  state.voiceRate = Number(voiceUi.rate.value);
+  window.api.setConfig({ voiceRate: state.voiceRate });
+});
+voiceUi.rate.addEventListener("change", () => { if (speechIndex >= 0) speakSpeechSegment(speechIndex); });
+voiceUi.volume.addEventListener("input", () => {
+  state.voiceVolume = Number(voiceUi.volume.value);
+  if (speechGain) speechGain.gain.value = state.voiceVolume;
+  window.api.setConfig({ voiceVolume: state.voiceVolume });
+});
+voiceUi.locale.addEventListener("change", () => {
+  state.voiceLocale = voiceUi.locale.value;
+  window.api.setConfig({ voiceLocale: state.voiceLocale });
+  if (speechIndex >= 0) speakSpeechSegment(speechIndex);
+});
+voiceUi.gender.addEventListener("change", () => {
+  state.voiceGender = voiceUi.gender.value;
+  state.voiceName = "";
+  renderCloudVoices();
+  window.api.setConfig({ voiceGender: state.voiceGender, voiceName: state.voiceName });
+  if (speechIndex >= 0) speakSpeechSegment(speechIndex);
+});
+voiceUi.voice.addEventListener("change", () => {
+  state.voiceName = voiceUi.voice.value;
+  window.api.setConfig({ voiceName: state.voiceName });
+  if (speechIndex >= 0) speakSpeechSegment(speechIndex);
+});
 
 function addToolChip(name, input) {
   const labels = {
@@ -2816,17 +3558,19 @@ async function runAgentTurn() {
       },
       onTextDone: (fullText) => {
         if (streamEl) {
-          renderMarkdown(streamEl, fullText);
+          const completedContent = streamEl;
+          renderMarkdown(completedContent, fullText);
           streamEl = null;
           scrollChat();
+          if (state.learnMode && state.voiceLearning) startVoiceReading(completedContent);
         } else {
-          addAiText(fullText);
+          addAiText(fullText, { speak: true });
         }
         showThinking(state.running);
       },
       onText: (txt) => {
         showThinking(false);
-        addAiText(txt);
+        addAiText(txt, { speak: true });
         showThinking(state.running);
       },
       onAborted: () => {
@@ -3023,6 +3767,11 @@ function showErrorCard(errText) {
         }
       } else if (provider === "openrouter") {
         if (await promptOpenrouterKey()) {
+          clearErrorCard();
+          runAgentTurn();
+        }
+      } else if (provider === "openai") {
+        if (await promptOpenaiKey()) {
           clearErrorCard();
           runAgentTurn();
         }
@@ -4213,6 +4962,519 @@ paletteOverlay.addEventListener("click", (e) => {
   if (e.target === paletteOverlay) closePalette();
 });
 
+document.getElementById("btn-command-center").addEventListener("click", () => openPalette("files"));
+
+// ============================================================
+//  قوائم التطبيق — كل قائمة مرتبطة بوظائف سطر الفعلية
+// ============================================================
+const appMenuDropdown = document.getElementById("app-menu-dropdown");
+let openAppMenuName = null;
+let menuPreviousFocus = null;
+let activeMenuContainer = null;
+let activeMenuIndex = -1;
+let activeSubmenuParent = null;
+
+const menuLabel = (ar, en) => (state.lang === "ar" ? ar : en);
+const editorReady = () => !!monacoEditor?.getModel();
+const workspaceReady = () => !!state.workspace;
+
+function editorHasAction(id) {
+  return editorReady() && !!monacoEditor.getAction(id);
+}
+
+async function runEditorAction(id, nativeCommand) {
+  if (menuPreviousFocus?.matches?.("input, textarea, [contenteditable='true']") && nativeCommand) {
+    menuPreviousFocus.focus();
+    if (nativeCommand === "paste") {
+      try {
+        insertTextAtCursor(menuPreviousFocus, await navigator.clipboard.readText());
+      } catch {}
+    } else {
+      document.execCommand(nativeCommand);
+    }
+    return;
+  }
+  const action = monacoEditor?.getAction(id);
+  if (action) {
+    monacoEditor.focus();
+    await action.run();
+  }
+}
+
+function runAgentShortcut(promptKey) {
+  if (!state.workspace) {
+    showNotice(t("openFolderFirst"));
+    return;
+  }
+  el.chatInput.value = t(promptKey);
+  sendMessage();
+}
+
+async function stopAllCommands() {
+  agentAbort?.abort();
+  for (const id of await window.api.listCommands()) await window.api.killCommand(id);
+}
+
+function focusTerminal() {
+  toggleTerminalPanel(true);
+  renderBottomView("terminal");
+  requestAnimationFrame(() => terms.get(activeTermId)?.term.focus());
+}
+
+function openNewTerminal() {
+  toggleTerminalPanel(true);
+  const id = createTerminalTab();
+  requestAnimationFrame(() => terms.get(id)?.term.focus());
+}
+
+function panelVisible(selector) {
+  const node = document.querySelector(selector);
+  return !!node && getComputedStyle(node).display !== "none";
+}
+
+function toggleWorkbenchPanel(selector, splitterSelector) {
+  const panel = document.querySelector(selector);
+  if (!panel) return;
+  const show = getComputedStyle(panel).display === "none";
+  panel.style.display = show ? "flex" : "none";
+  if (splitterSelector) document.querySelector(splitterSelector).style.display = show ? "" : "none";
+  monacoEditor?.layout();
+}
+
+function showSideTab(which) {
+  if (!panelVisible(".sidebar")) toggleWorkbenchPanel(".sidebar", "#split-side");
+  switchSideTab(which);
+}
+
+function setUiZoom(delta) {
+  const current = Number(document.documentElement.dataset.uiZoom || 1);
+  const next = delta === 0 ? 1 : Math.max(.8, Math.min(1.4, current + delta));
+  document.documentElement.dataset.uiZoom = String(next);
+  document.body.style.zoom = String(next);
+  monacoEditor?.layout();
+}
+
+function setEditorTheme(theme) {
+  applyTheme(theme);
+  window.api.setConfig({ theme });
+}
+
+function toggleMinimap() {
+  if (!monacoEditor) return;
+  const enabled = monacoEditor.getRawOptions().minimap?.enabled !== false;
+  monacoEditor.updateOptions({ minimap: { enabled: !enabled } });
+}
+
+function toggleWordWrap() {
+  if (!monacoEditor) return;
+  const enabled = monacoEditor.getRawOptions().wordWrap === "on";
+  monacoEditor.updateOptions({ wordWrap: enabled ? "off" : "on" });
+}
+
+function toggleColumnSelection() {
+  if (!monacoEditor) return;
+  const enabled = monacoEditor.getRawOptions().columnSelection === true;
+  monacoEditor.updateOptions({ columnSelection: !enabled });
+  monacoEditor.focus();
+}
+
+function cycleOpenFile(step) {
+  const files = [...state.openFiles.keys()];
+  if (files.length < 2) return;
+  const index = Math.max(0, files.indexOf(state.activeFile));
+  activateFile(files[(index + step + files.length) % files.length]);
+}
+
+function showKeyboardShortcuts() {
+  showNotice(menuLabel(
+    "Ctrl+P فتح ملف · Ctrl+Shift+P لوحة الأوامر · Ctrl+S حفظ · Ctrl+K تحرير ذكي · Ctrl+F بحث · Ctrl+` الطرفية",
+    "Ctrl+P Quick Open · Ctrl+Shift+P Command Palette · Ctrl+S Save · Ctrl+K AI Edit · Ctrl+F Find · Ctrl+` Terminal",
+  ));
+}
+
+async function showAboutSatr() {
+  const info = await window.api.getInfo();
+  showNotice(menuLabel(
+    `سطر | Satr — الإصدار ${info.version} · Electron ${info.electron}`,
+    `Satr — version ${info.version} · Electron ${info.electron}`,
+  ));
+}
+
+async function openRecentWorkspace(path) {
+  if (await window.api.exists(path)) await openWorkspace(path);
+  else await showNotice(t("folderGone"));
+}
+
+// السجل المركزي الوحيد لبنية قوائم التطبيق وأوامرها وحالات تفعيلها.
+// عناصر الواجهة والاختصارات تستدعي المعالجات الفعلية نفسها المشار إليها هنا.
+const APP_MENU_REGISTRY = {
+  file: () => [
+    { label: menuLabel("مشروع جديد...", "New Project..."), shortcut: "Ctrl+Shift+N", globalShortcut: true, run: openNewProject },
+    { label: menuLabel("فتح ملف...", "Open File..."), shortcut: "Ctrl+P", enabled: workspaceReady, run: () => openPalette("files") },
+    { label: menuLabel("فتح مجلد...", "Open Folder..."), shortcut: "Ctrl+O", globalShortcut: true, run: () => document.getElementById("btn-open-folder").click() },
+    { sep: true },
+    { label: menuLabel("ملف جديد...", "New File..."), shortcut: "Ctrl+Alt+N", globalShortcut: true, enabled: workspaceReady, run: () => createFileIn(state.workspace) },
+    { label: menuLabel("مجلد جديد...", "New Folder..."), enabled: workspaceReady, run: () => createFolderIn(state.workspace) },
+    ...(state.recents?.length ? [{
+      label: menuLabel("فتح حديثًا", "Open Recent"),
+      children: () => state.recents.slice(0, 8).map((path) => ({ label: baseName(path), detail: path, run: () => openRecentWorkspace(path) })),
+    }] : []),
+    { sep: true },
+    { label: menuLabel("حفظ", "Save"), shortcut: "Ctrl+S", enabled: () => !!state.activeFile, run: saveActiveFile },
+    { sep: true },
+    { label: menuLabel("إغلاق المحرر", "Close Editor"), shortcut: "Ctrl+F4", globalShortcut: true, enabled: () => !!state.activeFile, run: () => closeFile(state.activeFile) },
+    { label: menuLabel("إغلاق المجلد", "Close Folder"), enabled: workspaceReady, run: () => document.getElementById("btn-close-folder").click() },
+    { label: menuLabel("إغلاق النافذة", "Close Window"), shortcut: "Alt+F4", run: () => window.close() },
+  ],
+  edit: () => [
+    { label: menuLabel("تراجع", "Undo"), shortcut: "Ctrl+Z", enabled: () => editorHasAction("undo"), run: () => runEditorAction("undo", "undo") },
+    { label: menuLabel("إعادة", "Redo"), shortcut: "Ctrl+Y", enabled: () => editorHasAction("redo"), run: () => runEditorAction("redo", "redo") },
+    { sep: true },
+    { label: menuLabel("قص", "Cut"), shortcut: "Ctrl+X", enabled: editorReady, run: () => runEditorAction("editor.action.clipboardCutAction", "cut") },
+    { label: menuLabel("نسخ", "Copy"), shortcut: "Ctrl+C", enabled: editorReady, run: () => runEditorAction("editor.action.clipboardCopyAction", "copy") },
+    { label: menuLabel("لصق", "Paste"), shortcut: "Ctrl+V", enabled: editorReady, run: () => runEditorAction("editor.action.clipboardPasteAction", "paste") },
+    { sep: true },
+    { label: menuLabel("بحث في الملف", "Find"), shortcut: "Ctrl+F", enabled: () => editorHasAction("actions.find"), run: () => runEditorAction("actions.find") },
+    { label: menuLabel("بحث واستبدال", "Replace"), shortcut: "Ctrl+H", enabled: () => editorHasAction("editor.action.startFindReplaceAction"), run: () => runEditorAction("editor.action.startFindReplaceAction") },
+    { label: menuLabel("بحث في الملفات", "Find in Files"), shortcut: "Ctrl+Shift+F", globalShortcut: true, enabled: workspaceReady, run: () => showSideTab("search") },
+    { label: menuLabel("استبدال في الملفات", "Replace in Files"), shortcut: "Ctrl+Shift+H", globalShortcut: true, enabled: workspaceReady, run: () => { showSideTab("search"); document.getElementById("replace-input").focus(); } },
+    { sep: true },
+    { label: menuLabel("تبديل تعليق السطر", "Toggle Line Comment"), shortcut: "Ctrl+/", enabled: () => editorHasAction("editor.action.commentLine"), run: () => runEditorAction("editor.action.commentLine") },
+    { label: menuLabel("تبديل تعليق الكتلة", "Toggle Block Comment"), shortcut: "Shift+Alt+A", enabled: () => editorHasAction("editor.action.blockComment"), run: () => runEditorAction("editor.action.blockComment") },
+  ],
+  selection: () => [
+    { label: menuLabel("تحديد الكل", "Select All"), shortcut: "Ctrl+A", enabled: editorReady, run: () => runEditorAction("editor.action.selectAll", "selectAll") },
+    { label: menuLabel("توسيع التحديد", "Expand Selection"), shortcut: "Shift+Alt+Right", enabled: () => editorHasAction("editor.action.smartSelect.expand"), run: () => runEditorAction("editor.action.smartSelect.expand") },
+    { label: menuLabel("تقليص التحديد", "Shrink Selection"), shortcut: "Shift+Alt+Left", enabled: () => editorHasAction("editor.action.smartSelect.shrink"), run: () => runEditorAction("editor.action.smartSelect.shrink") },
+    { sep: true },
+    { label: menuLabel("نسخ السطر لأعلى", "Copy Line Up"), shortcut: "Shift+Alt+Up", enabled: () => editorHasAction("editor.action.copyLinesUpAction"), run: () => runEditorAction("editor.action.copyLinesUpAction") },
+    { label: menuLabel("نسخ السطر لأسفل", "Copy Line Down"), shortcut: "Shift+Alt+Down", enabled: () => editorHasAction("editor.action.copyLinesDownAction"), run: () => runEditorAction("editor.action.copyLinesDownAction") },
+    { label: menuLabel("نقل السطر لأعلى", "Move Line Up"), shortcut: "Alt+Up", enabled: () => editorHasAction("editor.action.moveLinesUpAction"), run: () => runEditorAction("editor.action.moveLinesUpAction") },
+    { label: menuLabel("نقل السطر لأسفل", "Move Line Down"), shortcut: "Alt+Down", enabled: () => editorHasAction("editor.action.moveLinesDownAction"), run: () => runEditorAction("editor.action.moveLinesDownAction") },
+    { label: menuLabel("تكرار التحديد", "Duplicate Selection"), enabled: () => editorHasAction("editor.action.duplicateSelection"), run: () => runEditorAction("editor.action.duplicateSelection") },
+    { sep: true },
+    { label: menuLabel("إضافة مؤشر أعلى", "Add Cursor Above"), shortcut: "Ctrl+Alt+Up", enabled: () => editorHasAction("editor.action.insertCursorAbove"), run: () => runEditorAction("editor.action.insertCursorAbove") },
+    { label: menuLabel("إضافة مؤشر أسفل", "Add Cursor Below"), shortcut: "Ctrl+Alt+Down", enabled: () => editorHasAction("editor.action.insertCursorBelow"), run: () => runEditorAction("editor.action.insertCursorBelow") },
+    { label: menuLabel("إضافة مؤشرات إلى نهايات الأسطر", "Add Cursors to Line Ends"), shortcut: "Shift+Alt+I", enabled: () => editorHasAction("editor.action.insertCursorAtEndOfEachLineSelected"), run: () => runEditorAction("editor.action.insertCursorAtEndOfEachLineSelected") },
+    { label: menuLabel("إضافة التطابق التالي", "Add Next Occurrence"), shortcut: "Ctrl+D", enabled: () => editorHasAction("editor.action.addSelectionToNextFindMatch"), run: () => runEditorAction("editor.action.addSelectionToNextFindMatch") },
+    { label: menuLabel("تحديد كل التطابقات", "Select All Occurrences"), shortcut: "Ctrl+Shift+L", enabled: () => editorHasAction("editor.action.selectHighlights"), run: () => runEditorAction("editor.action.selectHighlights") },
+    { label: menuLabel("وضع تحديد الأعمدة", "Column Selection Mode"), enabled: editorReady, checked: () => monacoEditor?.getRawOptions().columnSelection === true, run: toggleColumnSelection },
+  ],
+  view: () => [
+    { label: menuLabel("لوحة الأوامر...", "Command Palette..."), shortcut: "Ctrl+Shift+P", run: () => openPalette("commands") },
+    { label: menuLabel("المظهر", "Appearance"), children: () => [
+      { label: menuLabel("المظهر الداكن", "Dark Theme"), checked: () => state.theme === "dark", run: () => setEditorTheme("dark") },
+      { label: menuLabel("المظهر الفاتح", "Light Theme"), checked: () => state.theme === "light", run: () => setEditorTheme("light") },
+      { sep: true },
+      { label: menuLabel("تكبير الواجهة", "Zoom In"), shortcut: "Ctrl++", globalShortcut: true, run: () => setUiZoom(.1) },
+      { label: menuLabel("تصغير الواجهة", "Zoom Out"), shortcut: "Ctrl+-", globalShortcut: true, run: () => setUiZoom(-.1) },
+      { label: menuLabel("إعادة مستوى التكبير", "Reset Zoom"), shortcut: "Ctrl+0", globalShortcut: true, run: () => setUiZoom(0) },
+    ] },
+    { sep: true },
+    { label: menuLabel("شريط النشاط", "Activity Bar"), checked: () => panelVisible(".activitybar"), run: () => toggleWorkbenchPanel(".activitybar") },
+    { label: menuLabel("مستكشف الملفات", "File Explorer"), shortcut: "Ctrl+Shift+E", globalShortcut: true, checked: () => panelVisible(".sidebar") && sideTabFiles.classList.contains("active"), run: () => showSideTab("files") },
+    { label: menuLabel("البحث", "Search"), shortcut: "Ctrl+Shift+F", checked: () => panelVisible(".sidebar") && sideTabSearch.classList.contains("active"), run: () => showSideTab("search") },
+    { label: menuLabel("التحكم بالمصدر Git", "Source Control (Git)"), shortcut: "Ctrl+Shift+G", globalShortcut: true, checked: () => panelVisible(".sidebar") && sideTabGit.classList.contains("active"), run: () => showSideTab("git") },
+    { label: menuLabel("المساعد الذكي", "AI Assistant"), shortcut: "Ctrl+Alt+I", globalShortcut: true, checked: () => panelVisible(".chat"), run: () => { toggleWorkbenchPanel(".chat", "#split-chat"); if (panelVisible(".chat")) el.chatInput.focus(); } },
+    { sep: true },
+    { label: menuLabel("المشكلات", "Problems"), shortcut: "Ctrl+Shift+M", globalShortcut: true, checked: () => panelVisible(".terminal-panel") && activeBottomView === "problems", run: () => { toggleTerminalPanel(true); renderBottomView("problems"); } },
+    { label: menuLabel("المخرجات", "Output"), checked: () => panelVisible(".terminal-panel") && activeBottomView === "output", run: () => { toggleTerminalPanel(true); renderBottomView("output"); } },
+    { label: menuLabel("الطرفية", "Terminal"), shortcut: "Ctrl+`", globalShortcut: true, checked: () => panelVisible(".terminal-panel") && activeBottomView === "terminal", run: () => toggleTerminalPanel() },
+    { label: menuLabel("الخريطة المصغرة", "Minimap"), enabled: editorReady, checked: () => monacoEditor?.getRawOptions().minimap?.enabled !== false, run: toggleMinimap },
+    { label: menuLabel("شريط الحالة", "Status Bar"), checked: () => panelVisible(".statusbar"), run: () => toggleWorkbenchPanel(".statusbar") },
+    { label: menuLabel("التفاف الكلمات", "Word Wrap"), shortcut: "Alt+Z", enabled: editorReady, checked: () => monacoEditor?.getRawOptions().wordWrap === "on", run: toggleWordWrap },
+    { sep: true },
+    { label: menuLabel("المعاينة", "Preview"), checked: () => document.getElementById("preview-panel").style.display !== "none", run: () => document.getElementById("btn-preview").click() },
+    { label: menuLabel("معاينة الموبايل", "Mobile Preview"), run: () => document.getElementById("btn-mobile").click() },
+    { sep: true },
+    { label: menuLabel("تبديل اللغة", "Switch Language"), run: () => document.getElementById("btn-lang").click() },
+  ],
+  go: () => [
+    { label: menuLabel("فتح ملف...", "Go to File..."), shortcut: "Ctrl+P", enabled: workspaceReady, run: () => openPalette("files") },
+    { label: menuLabel("الانتقال إلى سطر...", "Go to Line..."), shortcut: "Ctrl+G", enabled: () => editorHasAction("editor.action.gotoLine"), run: () => runEditorAction("editor.action.gotoLine") },
+    { sep: true },
+    { label: menuLabel("الانتقال إلى التعريف", "Go to Definition"), shortcut: "F12", enabled: () => editorHasAction("editor.action.revealDefinition"), run: () => runEditorAction("editor.action.revealDefinition") },
+    { label: menuLabel("عرض المراجع", "Go to References"), shortcut: "Shift+F12", enabled: () => editorHasAction("editor.action.goToReferences"), run: () => runEditorAction("editor.action.goToReferences") },
+    { label: menuLabel("الانتقال إلى القوس المطابق", "Go to Bracket"), shortcut: "Ctrl+Shift+\\", enabled: () => editorHasAction("editor.action.jumpToBracket"), run: () => runEditorAction("editor.action.jumpToBracket") },
+    { sep: true },
+    { label: menuLabel("المشكلة التالية", "Next Problem"), shortcut: "F8", enabled: () => editorHasAction("editor.action.marker.next"), run: () => runEditorAction("editor.action.marker.next") },
+    { label: menuLabel("المشكلة السابقة", "Previous Problem"), shortcut: "Shift+F8", enabled: () => editorHasAction("editor.action.marker.prev"), run: () => runEditorAction("editor.action.marker.prev") },
+    { sep: true },
+    { label: menuLabel("التبويب التالي", "Next Editor"), shortcut: "Ctrl+PageDown", globalShortcut: true, enabled: () => state.openFiles.size > 1, run: () => cycleOpenFile(1) },
+    { label: menuLabel("التبويب السابق", "Previous Editor"), shortcut: "Ctrl+PageUp", globalShortcut: true, enabled: () => state.openFiles.size > 1, run: () => cycleOpenFile(-1) },
+  ],
+  run: () => [
+    { label: menuLabel("تشغيل المشروع", "Run Project"), shortcut: "Ctrl+F5", globalShortcut: true, enabled: workspaceReady, run: () => runAgentShortcut("qaRunP") },
+    { label: menuLabel("تشغيل الاختبارات وإصلاحها", "Run & Fix Tests"), enabled: workspaceReady, run: () => runAgentShortcut("qaTestsP") },
+    { label: menuLabel("إنشاء المثبّت", "Build Installer"), enabled: workspaceReady, run: () => runAgentShortcut("qaInstallerP") },
+    { sep: true },
+    { label: menuLabel("إيقاف كل العمليات", "Stop All Processes"), enabled: () => state.running || procToTab.size > 0, run: stopAllCommands },
+    { label: menuLabel("إصلاح آخر خطأ", "Fix Last Error"), enabled: () => !!lastFailure && !state.running, run: () => fixBtn.click() },
+  ],
+  terminal: () => [
+    { label: menuLabel("طرفية جديدة", "New Terminal"), shortcut: "Ctrl+Shift+`", globalShortcut: true, run: openNewTerminal },
+    { label: menuLabel("التركيز على الطرفية", "Focus Terminal"), run: focusTerminal },
+    { label: menuLabel("الطرفية التالية", "Next Terminal"), enabled: () => terms.size > 1, run: () => cycleTerminal(1) },
+    { label: menuLabel("الطرفية السابقة", "Previous Terminal"), enabled: () => terms.size > 1, run: () => cycleTerminal(-1) },
+    { label: menuLabel("إعادة تسمية الطرفية...", "Rename Terminal..."), enabled: () => !!activeTermId, run: renameCurrentTerminal },
+    { label: menuLabel("مسح الطرفية", "Clear Terminal"), enabled: () => !!activeTermId, run: () => document.getElementById("btn-clear-term").click() },
+    { label: menuLabel("تكبير/استعادة اللوحة", "Maximize/Restore Panel"), enabled: () => !!activeTermId, run: () => document.getElementById("btn-max-term").click() },
+    { sep: true },
+    { label: menuLabel("إنهاء الطرفية الحالية", "Kill Current Terminal"), enabled: () => !!activeTermId, run: () => terminateTerminal(activeTermId) },
+    { label: menuLabel("إنهاء جميع الطرفيات", "Kill All Terminals"), enabled: () => terms.size > 0, run: terminateAllTerminals },
+    { label: menuLabel("إظهار/إخفاء الطرفية", "Toggle Terminal"), run: () => toggleTerminalPanel() },
+  ],
+  help: () => [
+    { label: menuLabel("الجولة التعريفية", "Welcome Tour"), run: startTour },
+    { label: menuLabel("اختصارات لوحة المفاتيح", "Keyboard Shortcuts"), run: showKeyboardShortcuts },
+    { sep: true },
+    { label: menuLabel("الإعدادات والمفاتيح", "Settings & API Keys"), run: openSettings },
+    { label: menuLabel("الإبلاغ عن مشكلة", "Report an Issue"), run: () => document.getElementById("set-report").click() },
+    { label: menuLabel("حول سطر", "About Satr"), run: showAboutSatr },
+  ],
+};
+
+function eventMatchesMenuShortcut(event, shortcut) {
+  const ctrl = event.ctrlKey || event.metaKey;
+  const specialPlus = shortcut === "Ctrl++";
+  const parts = shortcut.split("+");
+  const expectedCtrl = parts.includes("Ctrl");
+  const expectedShift = parts.includes("Shift");
+  const expectedAlt = parts.includes("Alt");
+  const expectedKey = specialPlus ? "+" : parts.at(-1).toLowerCase();
+  const actualKey = event.key.toLowerCase();
+  if (ctrl !== expectedCtrl || event.altKey !== expectedAlt) return false;
+  if (!specialPlus && event.shiftKey !== expectedShift) return false;
+  if (specialPlus) return actualKey === "+" || actualKey === "=";
+  return actualKey === expectedKey;
+}
+
+function findGlobalMenuCommand(event) {
+  const visit = (items) => {
+    for (const item of items) {
+      if (item.children) {
+        const child = visit(item.children());
+        if (child) return child;
+      } else if (item.globalShortcut && eventMatchesMenuShortcut(event, item.shortcut)) {
+        return item;
+      }
+    }
+    return null;
+  };
+  for (const menu of Object.values(APP_MENU_REGISTRY)) {
+    const item = visit(menu());
+    if (item) return item;
+  }
+  return null;
+}
+
+// اختصارات التطبيق غير الأصلية تُنفّذ من السجل نفسه، وليس من نسخة ثانية للأوامر.
+window.addEventListener("keydown", (event) => {
+  const item = findGlobalMenuCommand(event);
+  if (!item) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  closeAppMenu();
+  if (!item.enabled || item.enabled()) item.run();
+}, true);
+
+function closeAppMenu() {
+  appMenuDropdown.style.display = "none";
+  document.querySelectorAll(".menubar-submenu").forEach((menu) => menu.remove());
+  openAppMenuName = null;
+  activeMenuContainer = null;
+  activeMenuIndex = -1;
+  activeSubmenuParent = null;
+  document.querySelectorAll("[data-app-menu]").forEach((button) => button.classList.remove("open"));
+}
+
+function setKeyboardMenuItem(container, index) {
+  const rows = [...container.querySelectorAll(":scope > .menubar-item:not(:disabled)")];
+  if (!rows.length) return;
+  activeMenuContainer = container;
+  activeMenuIndex = (index + rows.length) % rows.length;
+  document.querySelectorAll(".menubar-item.keyboard-active").forEach((row) => row.classList.remove("keyboard-active"));
+  rows[activeMenuIndex].classList.add("keyboard-active");
+  rows[activeMenuIndex].focus({ preventScroll: true });
+}
+
+function openSubmenu(row, items) {
+  document.querySelectorAll(".menubar-submenu").forEach((menu) => menu.remove());
+  const submenu = document.createElement("div");
+  submenu.className = "menubar-submenu";
+  submenu.setAttribute("role", "menu");
+  submenu._parentRow = row;
+  submenu.dir = state.lang === "ar" ? "rtl" : "ltr";
+  renderAppMenuItems(submenu, items);
+  document.body.appendChild(submenu);
+  const rect = row.getBoundingClientRect();
+  const left = state.lang === "ar" ? rect.left - submenu.offsetWidth - 4 : rect.right + 4;
+  submenu.style.left = `${Math.max(8, Math.min(window.innerWidth - submenu.offsetWidth - 8, left))}px`;
+  submenu.style.top = `${Math.max(8, Math.min(window.innerHeight - submenu.offsetHeight - 8, rect.top - 6))}px`;
+  activeSubmenuParent = row;
+  setKeyboardMenuItem(submenu, 0);
+}
+
+function renderAppMenuItems(container, items) {
+  for (const item of items) {
+    if (item.sep) {
+      const separator = document.createElement("div");
+      separator.className = "menubar-separator";
+      container.appendChild(separator);
+      continue;
+    }
+    const enabled = item.enabled ? item.enabled() : true;
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = "menubar-item";
+    row.disabled = !enabled;
+    row.setAttribute("role", "menuitem");
+    row._menuItem = item;
+    const check = document.createElement("span");
+    check.className = "menubar-check";
+    check.textContent = item.checked?.() ? "✓" : "";
+    const label = document.createElement("span");
+    label.className = "menubar-label";
+    label.textContent = item.label;
+    if (item.detail) row.title = item.detail;
+    const shortcut = document.createElement("span");
+    shortcut.className = item.children ? "menubar-arrow" : "menubar-shortcut";
+    shortcut.textContent = item.children ? (state.lang === "ar" ? "‹" : "›") : (item.shortcut || "");
+    row.append(check, label, shortcut);
+    if (item.children) {
+      const reveal = () => openSubmenu(row, item.children());
+      row.addEventListener("click", (event) => { event.stopPropagation(); reveal(); });
+      row.addEventListener("mouseenter", reveal);
+    } else {
+      row.addEventListener("mouseenter", () => {
+        if (container === appMenuDropdown) document.querySelectorAll(".menubar-submenu").forEach((menu) => menu.remove());
+        const rows = [...container.querySelectorAll(":scope > .menubar-item:not(:disabled)")];
+        activeMenuContainer = container;
+        activeMenuIndex = rows.indexOf(row);
+      });
+      row.addEventListener("click", async () => {
+        closeAppMenu();
+        await item.run();
+      });
+    }
+    container.appendChild(row);
+  }
+}
+
+function showAppMenu(name, anchor) {
+  if (openAppMenuName === name && appMenuDropdown.style.display !== "none") {
+    closeAppMenu();
+    return;
+  }
+  openAppMenuName = name;
+  appMenuDropdown.innerHTML = "";
+  appMenuDropdown.dir = state.lang === "ar" ? "rtl" : "ltr";
+  renderAppMenuItems(appMenuDropdown, APP_MENU_REGISTRY[name]());
+  document.querySelectorAll("[data-app-menu]").forEach((button) => {
+    button.classList.toggle("open", button === anchor);
+  });
+  appMenuDropdown.style.display = "block";
+  const rect = anchor.getBoundingClientRect();
+  const desiredLeft = state.lang === "ar" ? rect.right - appMenuDropdown.offsetWidth : rect.left;
+  appMenuDropdown.style.left = `${Math.max(8, Math.min(window.innerWidth - appMenuDropdown.offsetWidth - 8, desiredLeft))}px`;
+  appMenuDropdown.style.top = `${rect.bottom + 4}px`;
+  activeMenuContainer = appMenuDropdown;
+  activeMenuIndex = -1;
+}
+
+document.querySelectorAll("[data-app-menu]").forEach((button) => {
+  button.addEventListener("pointerdown", () => { menuPreviousFocus = document.activeElement; });
+  button.addEventListener("click", (event) => {
+    event.stopPropagation();
+    showAppMenu(button.dataset.appMenu, button);
+  });
+  button.addEventListener("mouseenter", () => {
+    if (openAppMenuName && openAppMenuName !== button.dataset.appMenu) showAppMenu(button.dataset.appMenu, button);
+  });
+});
+appMenuDropdown.addEventListener("click", (event) => event.stopPropagation());
+document.addEventListener("click", closeAppMenu);
+window.addEventListener("keydown", (event) => {
+  if (!openAppMenuName) return;
+  const submenu = document.querySelector(".menubar-submenu");
+  const container = activeMenuContainer || appMenuDropdown;
+  const rows = [...container.querySelectorAll(":scope > .menubar-item:not(:disabled)")];
+  const openKey = state.lang === "ar" ? "ArrowLeft" : "ArrowRight";
+  const closeKey = state.lang === "ar" ? "ArrowRight" : "ArrowLeft";
+
+  if (event.key === "Escape") {
+    event.preventDefault();
+    if (submenu && activeMenuContainer === submenu) {
+      const parent = submenu._parentRow;
+      submenu.remove();
+      activeSubmenuParent = null;
+      const rootRows = [...appMenuDropdown.querySelectorAll(":scope > .menubar-item:not(:disabled)")];
+      setKeyboardMenuItem(appMenuDropdown, Math.max(0, rootRows.indexOf(parent)));
+    } else closeAppMenu();
+    return;
+  }
+  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    event.preventDefault();
+    const nextIndex = activeMenuIndex < 0
+      ? (event.key === "ArrowDown" ? 0 : rows.length - 1)
+      : activeMenuIndex + (event.key === "ArrowDown" ? 1 : -1);
+    setKeyboardMenuItem(container, nextIndex);
+    return;
+  }
+  if (event.key === "Enter" || event.key === " ") {
+    event.preventDefault();
+    const row = rows[activeMenuIndex < 0 ? 0 : activeMenuIndex];
+    row?.click();
+    return;
+  }
+  if (event.key === openKey) {
+    const row = rows[activeMenuIndex < 0 ? 0 : activeMenuIndex];
+    if (row?._menuItem?.children) {
+      event.preventDefault();
+      openSubmenu(row, row._menuItem.children());
+      return;
+    }
+  }
+  if (event.key === closeKey && submenu && activeMenuContainer === submenu) {
+    event.preventDefault();
+    const parent = submenu._parentRow;
+    submenu.remove();
+    activeSubmenuParent = null;
+    const rootRows = [...appMenuDropdown.querySelectorAll(":scope > .menubar-item:not(:disabled)")];
+    setKeyboardMenuItem(appMenuDropdown, Math.max(0, rootRows.indexOf(parent)));
+    return;
+  }
+
+  if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && activeMenuContainer === appMenuDropdown) {
+    event.preventDefault();
+    const buttons = [...document.querySelectorAll("[data-app-menu]")];
+    const current = buttons.findIndex((button) => button.dataset.appMenu === openAppMenuName);
+    const visualStep = event.key === "ArrowRight" ? 1 : -1;
+    const logicalStep = state.lang === "ar" ? -visualStep : visualStep;
+    const next = buttons[(current + logicalStep + buttons.length) % buttons.length];
+    showAppMenu(next.dataset.appMenu, next);
+    setKeyboardMenuItem(appMenuDropdown, 0);
+  }
+});
+document.getElementById("btn-command-actions").addEventListener("click", () => {
+  document.getElementById("btn-actions").click();
+});
+document.getElementById("activity-run").addEventListener("click", () => {
+  document.getElementById("btn-actions").click();
+});
+
+const attachInput = document.getElementById("attach-input");
+document.getElementById("btn-attach").addEventListener("click", () => attachInput.click());
+attachInput.addEventListener("change", () => {
+  for (const file of attachInput.files || []) addPendingImage(file);
+  attachInput.value = "";
+});
+document.getElementById("btn-mention").addEventListener("click", () => {
+  insertTextAtCursor(el.chatInput, "@");
+  el.chatInput.dispatchEvent(new Event("input", { bubbles: true }));
+  el.chatInput.focus();
+});
+
 window.addEventListener(
   "keydown",
   (e) => {
@@ -4403,7 +5665,12 @@ document.getElementById("btn-ghost").addEventListener("click", toggleGhost);
 
 function toggleLearn() {
   state.learnMode = !state.learnMode;
-  window.api.setConfig({ learnMode: state.learnMode });
+  if (!state.learnMode && state.voiceLearning) {
+    state.voiceLearning = false;
+    stopVoiceReading();
+    updateSpeechControls();
+  }
+  window.api.setConfig({ learnMode: state.learnMode, voiceLearning: state.voiceLearning });
   updateLearnBtn();
   addAiText(state.learnMode ? t("learnOn") : t("learnOff"));
 }

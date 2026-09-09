@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; worker-src 'self' blob: data:; connect-src https://api.anthropic.com https://api.groq.com https://api.moonshot.ai https://openrouter.ai;"
+      content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; worker-src 'self' blob: data:; connect-src https://api.anthropic.com https://api.groq.com https://api.moonshot.ai https://api.openai.com https://openrouter.ai;"
     />
     <title>سطر | Satr</title>
     <link rel="stylesheet" href="node_modules/@fontsource/ibm-plex-sans-arabic/400.css" />
@@ -49,49 +49,55 @@
 
     <!-- التطبيق الرئيسي -->
     <div id="app">
+      <svg class="icon-sprite" aria-hidden="true">
+        <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 2h8l4 4v16H6zM14 2v5h5"/></symbol>
+        <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6h7l2 2h9v11H3z"/></symbol>
+        <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></symbol>
+        <symbol id="i-git" viewBox="0 0 24 24"><circle cx="6" cy="4" r="2"/><circle cx="6" cy="20" r="2"/><circle cx="18" cy="8" r="2"/><path d="M6 6v12M8 15c6 0 3-7 8-7"/></symbol>
+        <symbol id="i-run" viewBox="0 0 24 24"><path d="m7 4 12 8-12 8z"/></symbol>
+        <symbol id="i-blocks" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></symbol>
+        <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1l2-1.5-2-3.4-2.4 1A8 8 0 0 0 15 6l-.3-2.6h-4L10.4 6A8 8 0 0 0 8 7.1l-2.4-1-2 3.4 2 1.5a7 7 0 0 0 0 2l-2 1.5 2 3.4 2.4-1A8 8 0 0 0 10.4 18l.3 2.6h4L15 18a8 8 0 0 0 1.6-1.1l2.4 1 2-3.4-2-1.5a7 7 0 0 0 .1-1z"/></symbol>
+        <symbol id="i-save" viewBox="0 0 24 24"><path d="M4 3h14l2 2v16H4zM8 3v6h8V3M8 21v-7h8v7"/></symbol>
+        <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+        <symbol id="i-mobile" viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M10 5h4M11 19h2"/></symbol>
+        <symbol id="i-bolt" viewBox="0 0 24 24"><path d="m13 2-8 12h7l-1 8 8-13h-7z"/></symbol>
+        <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+        <symbol id="i-history" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2-5.3L3 9M3 4v5h5M12 8v5l3 2"/></symbol>
+        <symbol id="i-paperclip" viewBox="0 0 24 24"><path d="m8 12 6-6a4 4 0 0 1 6 6l-8 8a6 6 0 0 1-8-8l8-8"/></symbol>
+        <symbol id="i-hammer" viewBox="0 0 24 24"><path d="m14 4 6 6-3 3-2-2-7 9-4-4 9-7-2-2z"/></symbol>
+        <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="18" rx="2"/><path d="m6 8 3 3-3 3M12 15h6"/></symbol>
+        <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+      </svg>
+
+      <div class="titlebar">
+        <div class="brand-lockup"><img src="assets/logo.svg" alt="" class="brand-mark" /><span class="brand">سطر | Satr</span></div>
+        <button class="command-center" id="btn-command-center" type="button">
+          <span class="command-key">Ctrl + P</span><span data-i18n="commandSearch">ابحث في المشروع...</span>
+          <svg class="ui-icon"><use href="#i-search" /></svg>
+        </button>
+        <nav class="app-menu" aria-label="Application menu">
+          <button type="button" data-app-menu="file" data-i18n="menuFile">ملف</button>
+          <button type="button" data-app-menu="edit" data-i18n="menuEdit">تحرير</button>
+          <button type="button" data-app-menu="selection" data-i18n="menuSelection">تحديد</button>
+          <button type="button" data-app-menu="view" data-i18n="menuView">عرض</button>
+          <button type="button" data-app-menu="go" data-i18n="menuGo">انتقال</button>
+          <button type="button" data-app-menu="run" data-i18n="menuRun">تشغيل</button>
+          <button type="button" data-app-menu="terminal" data-i18n="menuTerminal">الطرفية</button>
+          <button type="button" data-app-menu="help" data-i18n="menuHelp">مساعدة</button>
+        </nav>
+      </div>
+      <div class="menubar-dropdown" id="app-menu-dropdown" role="menu" style="display:none"></div>
+
       <div class="topbar">
-        <img src="assets/logo.svg" alt="" class="brand-mark" /><span class="brand">سطر</span>
-        <button class="icon-btn" id="btn-new-project" data-i18n="newProj">✨ مشروع جديد</button>
-        <button class="icon-btn" id="btn-open-folder" data-i18n="openFolder">📂 فتح مجلد</button>
-        <span class="ws-name" id="ws-name"></span>
-        <button
-          class="icon-btn"
-          id="btn-close-folder"
-          style="display: none"
-          data-i18n="closeFolder"
-          title="Close Folder / إغلاق المجلد"
-        >
-          ✖ إغلاق المجلد
-        </button>
-        <span class="spacer"></span>
-        <button class="icon-btn" id="btn-lang" title="Language / اللغة">
-          🌐 <span id="lang-label">EN</span>
-        </button>
-        <button class="icon-btn" id="btn-theme" title="Theme / المظهر">
-          <span id="theme-icon">☀️</span>
-        </button>
-        <span class="git-branch" id="git-branch" style="display: none" title="Git branch"
-          >🌿 <span id="git-branch-name"></span
-        ></span>
-        <button class="icon-btn" id="btn-ghost" title="AI autocomplete / إكمال ذكي">👻</button>
-        <button class="icon-btn" id="btn-actions" title="Quick actions / أوامر سريعة">
-          ⚡ <span data-i18n="quickActions">أوامر</span>
-        </button>
-        <button class="icon-btn" id="btn-stats" title="Usage / الاستهلاك">
-          📊 <span data-i18n="usage">الاستهلاك</span>
-        </button>
-        <button class="icon-btn" id="btn-preview" title="Preview / معاينة">
-          👁 <span data-i18n="preview">معاينة</span>
-        </button>
-        <button
-          class="icon-btn"
-          id="btn-mobile"
-          title="Floating mobile window / نافذة معاينة موبايل حرة"
-        >
-          📱 <span data-i18n="mobile">موبايل</span>
-        </button>
-        <button class="icon-btn" id="btn-save" data-i18n="save">💾 حفظ</button>
-        <button class="icon-btn" id="btn-settings" data-i18n="settingsBtn">⚙️ الإعدادات</button>
+        <div class="project-identity">
+          <strong id="ws-project-name">سطر</strong>
+          <span class="ws-name" id="ws-name"></span>
+        </div>
+        <div class="project-actions">
+          <button class="project-btn primary" id="btn-new-project"><svg class="ui-icon"><use href="#i-plus" /></svg><span data-i18n="newProj">مشروع جديد</span></button>
+          <button class="project-btn" id="btn-open-folder"><svg class="ui-icon"><use href="#i-folder" /></svg><span data-i18n="openFolder">فتح مجلد</span></button>
+          <button class="project-btn" id="btn-close-folder" style="display:none" title="Close Folder / إغلاق المجلد"><span data-i18n="closeFolder">إغلاق المجلد</span></button>
+        </div>
       </div>
 
       <!-- لوحة معلومات الاستهلاك -->
@@ -137,13 +143,10 @@
             <span class="ai-dot"></span>
             <span class="title" data-i18n="assistant">المساعد الذكي</span>
             <span class="chat-head-btns">
-              <button class="icon-btn" id="btn-learn" title="Learning mode / وضع التعلّم">
-                🎓
-              </button>
-              <button class="icon-btn" id="btn-new-chat" title="New chat / محادثة جديدة">✚</button>
-              <button class="icon-btn" id="btn-sessions" title="Chat history / سجل المحادثات">
-                🕘
-              </button>
+              <button class="icon-btn" id="btn-learn" title="Learning mode / وضع التعلّم">♢</button>
+              <button class="icon-btn voice-learn-btn" id="btn-voice-learn" title="Live voice learning / وضع التعليم الصوتي المباشر" aria-pressed="false">🔊</button>
+              <button class="icon-btn" id="btn-new-chat" title="New chat / محادثة جديدة"><svg class="ui-icon"><use href="#i-plus" /></svg></button>
+              <button class="icon-btn" id="btn-sessions" title="Chat history / سجل المحادثات"><svg class="ui-icon"><use href="#i-history" /></svg></button>
               <button
                 class="icon-btn undo-btn"
                 id="btn-undo"
@@ -154,6 +157,19 @@
               </button>
             </span>
             <select class="model-select" id="model-select" title="Model / الموديل"></select>
+          </div>
+          <div class="voice-learning-controls" id="voice-learning-controls" style="display:none" aria-label="Live voice learning controls">
+            <button type="button" id="voice-prev" title="Previous sentence / الجملة السابقة">⏮</button>
+            <button type="button" id="voice-replay" title="Replay paragraph / إعادة آخر فقرة">↻</button>
+            <button type="button" id="voice-pause" title="Pause or resume / إيقاف مؤقت أو استكمال">⏸</button>
+            <button type="button" id="voice-next" title="Next sentence / الجملة التالية">⏭</button>
+            <span class="voice-position" id="voice-position">—</span>
+            <label class="voice-slider" title="Speech speed / سرعة الصوت"><span>×</span><input id="voice-rate" type="range" min="0.6" max="1.8" step="0.1" value="1" /></label>
+            <label class="voice-slider" title="Volume / مستوى الصوت"><span>◖</span><input id="voice-volume" type="range" min="0" max="1" step="0.1" value="1" /></label>
+            <select id="voice-locale" title="Dialect / اللهجة" aria-label="Dialect"></select>
+            <select id="voice-gender" title="Voice gender / جنس الصوت" aria-label="Voice gender"></select>
+            <select id="voice-select" title="Voice / الصوت" aria-label="Voice"></select>
+            <span class="ai-voice-note" title="AI-generated voice / صوت مولّد بالذكاء الاصطناعي">AI</span>
           </div>
           <!-- سجل المحادثات -->
           <div id="sessions-panel" class="drop-panel chat-drop">
@@ -191,22 +207,39 @@
                 placeholder="اكتب طلبك هنا... (Enter للإرسال)"
               ></textarea>
               <div class="chat-input-row">
-                <span style="display: flex; gap: 8px; align-items: center">
+                <span class="chat-meta">
                   <span class="model-badge" id="model-badge"></span>
-                  <span class="usage-badge" id="usage-badge"></span>
                 </span>
-                <span style="display: flex; gap: 6px; align-items: center">
-                  <button class="mic-btn" id="btn-mic" title="Voice input / إدخال صوتي">🎤</button>
-                  <button class="send-btn" id="send-btn" title="إرسال">➤</button>
+                <span class="chat-tools">
+                  <input id="attach-input" type="file" accept="image/*" multiple hidden />
+                  <button class="mic-btn" id="btn-attach" title="Attach image / إرفاق صورة"><svg class="ui-icon"><use href="#i-paperclip" /></svg></button>
+                  <button class="mic-btn" id="btn-mention" title="Mention file / ذكر ملف">@</button>
+                  <button class="mic-btn" id="btn-actions" title="Quick actions / أوامر سريعة"><svg class="ui-icon"><use href="#i-hammer" /></svg></button>
+                  <button class="mic-btn" id="btn-mic" title="Voice input / إدخال صوتي">◉</button>
+                  <button class="send-btn" id="send-btn" title="إرسال"><svg class="ui-icon"><use href="#i-chevron" /></svg></button>
                 </span>
               </div>
             </div>
+          </div>
+          <div class="chat-account-bar">
+            <span class="account-chip"><span class="account-avatar">●</span><span data-i18n="account">حسابك</span></span>
+            <span class="usage-badge usage-footer" id="usage-badge"></span>
+            <button class="usage-button" id="btn-stats"><span class="usage-bars">▥</span><span data-i18n="usage">الاستهلاك</span></button>
           </div>
         </div>
 
         <!-- منطقة المحرر -->
         <div class="splitter v" id="split-chat"></div>
         <div class="editor-area">
+          <div class="editor-toolbar">
+            <div class="editor-toolbar-actions">
+              <button class="workbench-btn" id="btn-save"><svg class="ui-icon"><use href="#i-save" /></svg><span data-i18n="save">حفظ</span></button>
+              <button class="workbench-btn active-soft" id="btn-preview"><svg class="ui-icon"><use href="#i-eye" /></svg><span data-i18n="preview">معاينة</span></button>
+              <button class="workbench-btn" id="btn-mobile" title="Floating mobile window / نافذة معاينة موبايل حرة"><svg class="ui-icon"><use href="#i-mobile" /></svg><span data-i18n="mobile">موبايل</span></button>
+              <button class="workbench-btn" id="btn-command-actions"><svg class="ui-icon"><use href="#i-bolt" /></svg><span data-i18n="quickActions">أوامر</span></button>
+            </div>
+            <span class="editor-toolbar-title" data-i18n="editorArea">المحرر</span>
+          </div>
           <div class="editor-split">
             <div class="editor-col">
               <div class="tabs" id="tabs"></div>
@@ -286,8 +319,11 @@
           <div class="splitter h" id="split-term"></div>
           <div class="terminal-panel">
             <div class="terminal-head">
-              <span class="dot"></span>
-              <span data-i18n="terminal">الطرفية</span>
+              <div class="bottom-tabs">
+                <button class="bottom-tab" id="bottom-problems" data-bottom-view="problems"><span data-i18n="problems">المشكلات</span><span class="problem-count" id="problem-count">0</span></button>
+                <button class="bottom-tab" id="bottom-output" data-bottom-view="output" data-i18n="output">المخرجات</button>
+                <button class="bottom-tab active" id="bottom-terminal" data-bottom-view="terminal" data-i18n="terminal">الطرفية</button>
+              </div>
               <div class="term-tabs" id="term-tabs"></div>
               <button class="icon-btn" id="btn-new-term" title="New terminal / طرفية جديدة">
                 ＋
@@ -300,19 +336,11 @@
               >
                 مسح
               </button>
+              <button class="icon-btn" id="btn-max-term" title="Maximize panel / تكبير اللوحة">⌗</button>
             </div>
             <div id="term-container"></div>
-            <div class="terminal-input-row">
-              <span class="term-prompt">›</span>
-              <input
-                id="terminal-input"
-                type="text"
-                spellcheck="false"
-                autocomplete="off"
-                data-i18n-ph="termPlaceholder"
-                placeholder="اكتب أمرًا ثم Enter..."
-              />
-            </div>
+            <div class="bottom-alt-view" id="bottom-alt-view" style="display:none"></div>
+            <input id="terminal-input" class="terminal-command-proxy" type="text" aria-hidden="true" tabindex="-1" />
           </div>
         </div>
 
@@ -320,19 +348,14 @@
         <!-- الشريط الجانبي: المستكشف + البحث -->
         <div class="sidebar">
           <div class="sidebar-head">
-            <div class="side-tabs">
-              <button class="side-tab active" id="side-tab-files" title="Explorer / المستكشف">
-                📁
-              </button>
-              <button class="side-tab" id="side-tab-search" title="Search / بحث">🔍</button>
-              <button class="side-tab" id="side-tab-git" title="Git">🌿</button>
-            </div>
+            <strong data-i18n="explorer">المستكشف</strong>
             <div class="side-actions" id="side-actions">
-              <button title="New file / ملف جديد" id="btn-new-file">📄+</button>
-              <button title="New folder / مجلد جديد" id="btn-new-folder">📁+</button>
-              <button title="Refresh / تحديث" id="btn-refresh-tree">🔄</button>
+              <button title="New file / ملف جديد" id="btn-new-file">＋⌑</button>
+              <button title="New folder / مجلد جديد" id="btn-new-folder">＋⌂</button>
+              <button title="Refresh / تحديث" id="btn-refresh-tree">↻</button>
             </div>
           </div>
+          <div class="sidebar-section-title"><svg class="ui-icon"><use href="#i-chevron" /></svg><span id="sidebar-project-name">المشروع</span></div>
           <div class="tree" id="tree">
             <div class="tree-empty" data-i18n="noFolder">لم يُفتح أي مجلد بعد</div>
           </div>
@@ -394,7 +417,33 @@
             </div>
           </div>
         </div>
+
+        <aside class="activitybar" aria-label="Primary activity">
+          <div class="activity-main">
+            <button class="activity-btn active" id="side-tab-files" title="Explorer / المستكشف"><svg class="ui-icon"><use href="#i-file" /></svg><span data-i18n="explorer">ملفات</span></button>
+            <button class="activity-btn" id="side-tab-search" title="Search / بحث"><svg class="ui-icon"><use href="#i-search" /></svg><span data-i18n="search">بحث</span></button>
+            <button class="activity-btn" id="side-tab-git" title="Git"><svg class="ui-icon"><use href="#i-git" /></svg><span>Git</span></button>
+            <button class="activity-btn" id="activity-run" title="Run / تشغيل"><svg class="ui-icon"><use href="#i-run" /></svg><span data-i18n="menuRun">تشغيل</span></button>
+            <button class="activity-btn" id="btn-ghost" title="AI autocomplete / إكمال ذكي"><span class="ghost-glyph">◌</span><span data-i18n="smartComplete">إكمال</span></button>
+          </div>
+          <div class="activity-foot">
+            <button class="activity-btn" id="btn-theme" title="Theme / المظهر"><span id="theme-icon">☀</span><span data-i18n="themeLabel">المظهر</span></button>
+            <button class="activity-btn" id="btn-lang" title="Language / اللغة"><span class="globe-glyph">◎</span><span id="lang-label">EN</span></button>
+            <button class="activity-btn" id="btn-settings" title="Settings / الإعدادات"><svg class="ui-icon"><use href="#i-settings" /></svg><span data-i18n="settingsBtn">الإعدادات</span></button>
+          </div>
+        </aside>
       </div>
+
+      <footer class="statusbar">
+        <div class="status-left">
+          <span class="git-branch" id="git-branch" style="display:none" title="Git branch"><svg class="ui-icon"><use href="#i-git" /></svg><span id="git-branch-name"></span></span>
+          <span class="diagnostic error"><b>×</b><span id="status-errors">0</span></span>
+          <span class="diagnostic warning"><b>△</b><span id="status-warnings">0</span></span>
+        </div>
+        <div class="status-right" dir="ltr">
+          <span id="status-position">Ln 1, Col 1</span><span id="status-language">Plain Text</span><span>UTF-8</span><span id="status-eol">LF</span>
+        </div>
+      </footer>
     </div>
 
     <!-- قائمة زر يمين لإدارة الملفات -->
@@ -507,6 +556,10 @@
           <button class="set-btn" id="set-openrouter-key" data-i18n="changeKey">
             تغيير المفتاح
           </button>
+        </div>
+        <div class="set-row">
+          <span data-i18n="setOpenaiKey">مفتاح OpenAI (موديلات GPT)</span>
+          <button class="set-btn" id="set-openai-key" data-i18n="changeKey">تغيير المفتاح</button>
         </div>
         <div class="set-row">
           <span data-i18n="setReport">واجهت مشكلة أو لديك اقتراح؟</span>

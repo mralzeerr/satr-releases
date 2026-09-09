@@ -9,6 +9,7 @@ const ANTHROPIC_URL = 'https://api.anthropic.com/v1/messages';
 const MOONSHOT_URL = 'https://api.moonshot.ai/anthropic/v1/messages';
 // OpenRouter يستخدم صيغة OpenAI (chat/completions) — نترجم إليها ومنها في المحوّل أدناه
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
+const OPENAI_RESPONSES_URL = 'https://api.openai.com/v1/responses';
 const FALLBACK_MODEL = 'claude-opus-4-8';
 
 // الموديلات المتاحة للاختيار — الأسعار بالدولار لكل مليون توكن (إدخال/إخراج)
@@ -25,6 +26,9 @@ export const MODELS = [
   { id: 'claude-opus-3',    label: 'Opus 3',    in: 15, out: 75 },
   { id: 'claude-sonnet-4-6', label: 'Sonnet 4.6', in: 3, out: 15 },
   { id: 'kimi-k3',          label: 'Kimi K3',   in: 3,  out: 15, provider: 'moonshot' },
+  { id: 'gpt-5.6-sol-medium', label: 'GPT-5.6 Sol — Medium', provider: 'openai', apiModel: 'gpt-5.6-sol', reasoning: 'medium', pricingUnknown: true },
+  { id: 'gpt-5.6-sol-high',   label: 'GPT-5.6 Sol — High', provider: 'openai', apiModel: 'gpt-5.6-sol', reasoning: 'high', pricingUnknown: true },
+  { id: 'gpt-5.6-sol-xhigh',  label: 'GPT-5.6 Sol — Extra High', provider: 'openai', apiModel: 'gpt-5.6-sol', reasoning: 'xhigh', pricingUnknown: true },
   { id: 'nvidia/nemotron-3-ultra-550b-a55b:free', label: 'Nemotron Ultra', in: 0, out: 0, provider: 'openrouter', free: true },
   { id: 'poolside/laguna-m.1:free',               label: 'Laguna M.1',     in: 0, out: 0, provider: 'openrouter', free: true },
   { id: 'openai/gpt-oss-20b:free',                label: 'GPT-OSS 20B',    in: 0, out: 0, provider: 'openrouter', free: true },
@@ -37,6 +41,8 @@ export function providerOf(model) {
 export function isFreeModel(model) {
   return !!MODELS.find((m) => m.id === model)?.free;
 }
+const modelInfo = (model) => MODELS.find((m) => m.id === model);
+const apiModelFor = (model) => modelInfo(model)?.apiModel || model;
 const apiUrlFor = (model) => (providerOf(model) === 'moonshot' ? MOONSHOT_URL : ANTHROPIC_URL);
 
 // أدوات الوكيل — يقرأها Claude ويقرر متى يستخدمها
@@ -449,6 +455,189 @@ async function callOpenRouterOnce(apiKey, body, signal) {
   };
 }
 
+// ============================================================
+//  OpenAI Responses API — يدعم استدلال GPT-5.6 مع أدوات الوكيل
+// ============================================================
+const OPENAI_HEADERS = (apiKey) => ({
+  'content-type': 'application/json',
+  Authorization: 'Bearer ' + apiKey,
+});
+
+function anthropicBodyToResponses(body) {
+  const input = [];
+  const instructions = Array.isArray(body.system)
+    ? body.system.map((b) => b.text || '').join('\n')
+    : body.system || '';
+
+  for (const m of body.messages) {
+    // نحفظ مخرجات OpenAI الأصلية، بما فيها reasoning المشفر، لاستكمال الأدوات
+    // بأمان عند store=false دون الاعتماد على حالة محادثة مخزنة في الخادم.
+    if (m.role === 'assistant' && Array.isArray(m.openai_output)) {
+      input.push(...m.openai_output);
+      continue;
+    }
+    if (typeof m.content === 'string') {
+      input.push({ role: m.role, content: m.content });
+      continue;
+    }
+    if (m.role === 'assistant') {
+      const text = m.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n');
+      if (text) input.push({ role: 'assistant', content: text });
+      for (const b of m.content) {
+        if (b.type !== 'tool_use') continue;
+        input.push({
+          type: 'function_call',
+          call_id: b.id,
+          name: b.name,
+          arguments: JSON.stringify(b.input || {}),
+        });
+      }
+      continue;
+    }
+
+    for (const b of m.content) {
+      if (b.type !== 'tool_result') continue;
+      const output = typeof b.content === 'string'
+        ? b.content
+        : (b.content || []).map((x) => x.text || '').join('\n');
+      input.push({ type: 'function_call_output', call_id: b.tool_use_id, output });
+    }
+    const content = [];
+    for (const b of m.content) {
+      if (b.type === 'text') content.push({ type: 'input_text', text: b.text });
+      else if (b.type === 'image' && b.source?.type === 'base64') {
+        content.push({
+          type: 'input_image',
+          image_url: `data:${b.source.media_type};base64,${b.source.data}`,
+          detail: 'auto',
+        });
+      }
+    }
+    if (content.length) input.push({ role: 'user', content });
+  }
+
+  const info = modelInfo(body.model) || {};
+  const out = {
+    model: apiModelFor(body.model),
+    instructions,
+    input,
+    max_output_tokens: body.max_tokens,
+    reasoning: { effort: info.reasoning || 'medium' },
+    store: false,
+    include: ['reasoning.encrypted_content'],
+  };
+  if (body.tools?.length) {
+    out.tools = body.tools.map((t) => ({
+      type: 'function',
+      name: t.name,
+      description: t.description,
+      parameters: t.input_schema,
+    }));
+  }
+  return out;
+}
+
+function responsesUsageToAnthropic(usage) {
+  return {
+    input_tokens: usage?.input_tokens || 0,
+    output_tokens: usage?.output_tokens || 0,
+    cache_read_input_tokens: usage?.input_tokens_details?.cached_tokens || 0,
+  };
+}
+
+function responseToAnthropic(response, selectedModel) {
+  const content = [];
+  let text = '';
+  let refused = false;
+  for (const item of response?.output || []) {
+    if (item.type === 'message') {
+      for (const part of item.content || []) {
+        if (part.type === 'output_text') text += part.text || '';
+        else if (part.type === 'refusal') {
+          refused = true;
+          text += part.refusal || '';
+        }
+      }
+    } else if (item.type === 'function_call') {
+      let args = {};
+      try { args = item.arguments ? JSON.parse(item.arguments) : {}; } catch {}
+      content.push({
+        type: 'tool_use',
+        id: item.call_id || item.id,
+        name: item.name,
+        input: args,
+      });
+    }
+  }
+  if (text) content.unshift({ type: 'text', text });
+  const hasTools = content.some((b) => b.type === 'tool_use');
+  return {
+    content,
+    stop_reason: refused ? 'refusal' : hasTools ? 'tool_use' : response?.status === 'incomplete' ? 'max_tokens' : 'end_turn',
+    usage: responsesUsageToAnthropic(response?.usage),
+    model: selectedModel,
+    openai_output: response?.output || [],
+  };
+}
+
+async function fetchOpenAI(apiKey, payload, signal) {
+  const res = await fetch(OPENAI_RESPONSES_URL, {
+    method: 'POST',
+    headers: OPENAI_HEADERS(apiKey),
+    body: JSON.stringify(payload),
+    signal,
+  });
+  if (!res.ok) await throwApiError(res);
+  return res;
+}
+
+async function callOpenAIOnce(apiKey, body, signal) {
+  const res = await fetchOpenAI(apiKey, anthropicBodyToResponses(body), signal);
+  const response = await res.json();
+  if (response.status === 'failed') throw new Error(response.error?.message || 'OpenAI response failed');
+  const data = responseToAnthropic(response, body.model);
+  return {
+    text: data.content.filter((b) => b.type === 'text').map((b) => b.text).join(''),
+    usage: data.usage,
+    model: body.model,
+    stop_reason: data.stop_reason,
+  };
+}
+
+async function callOpenAIStream(apiKey, body, { signal, onTextDelta } = {}) {
+  const res = await fetchOpenAI(apiKey, { ...anthropicBodyToResponses(body), stream: true }, signal);
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = '';
+  let fullText = '';
+  let completed = null;
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += decoder.decode(value, { stream: true });
+    const lines = buf.split('\n');
+    buf = lines.pop();
+    for (const line of lines) {
+      if (!line.startsWith('data:')) continue;
+      const raw = line.slice(5).trim();
+      if (!raw || raw === '[DONE]') continue;
+      let ev;
+      try { ev = JSON.parse(raw); } catch { continue; }
+      if (ev.type === 'response.output_text.delta' && ev.delta) {
+        fullText += ev.delta;
+        onTextDelta?.(ev.delta, fullText);
+      } else if (ev.type === 'response.completed' || ev.type === 'response.incomplete') {
+        completed = ev.response;
+      } else if (ev.type === 'response.failed' || ev.type === 'error') {
+        throw new Error(ev.response?.error?.message || ev.error?.message || ev.message || 'OpenAI stream error');
+      }
+    }
+  }
+  if (!completed) throw new Error('انتهى بث OpenAI دون استجابة مكتملة.');
+  return responseToAnthropic(completed, body.model);
+}
+
 async function callAnthropic(apiKey, body, signal) {
   const res = await fetch(apiUrlFor(body.model), {
     method: 'POST',
@@ -466,6 +655,7 @@ export async function callOnce({ apiKey, model, system, messages, maxTokens = 20
   if (system) body.system = system;
   if (stopSequences) body.stop_sequences = stopSequences;
   if (providerOf(model) === 'openrouter') return callOpenRouterOnce(apiKey, body, signal);
+  if (providerOf(model) === 'openai') return callOpenAIOnce(apiKey, body, signal);
   const data = await callAnthropic(apiKey, body, signal);
   const text = (data.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('');
   return { text, usage: data.usage, model: data.model, stop_reason: data.stop_reason };
@@ -588,6 +778,7 @@ const CACHED_TOOLS = TOOLS.map((tool, i) =>
 export async function runAgent({ apiKey, model, workspace, history, callbacks, signal, extras }) {
   const messages = sanitizeHistory(history);
   const selectedModel = model || DEFAULT_MODEL;
+  const selectedProvider = providerOf(selectedModel);
   let iterations = 0;
   const MAX = 60;
 
@@ -595,12 +786,15 @@ export async function runAgent({ apiKey, model, workspace, history, callbacks, s
     iterations++;
 
     applyIncrementalCache(messages);
+    const requestMessages = selectedProvider === 'openai'
+      ? messages
+      : messages.map(({ openai_output, ...message }) => message);
     const body = {
       model: selectedModel,
       max_tokens: 16000,
       system: [{ type: 'text', text: systemPrompt(workspace, extras), cache_control: { type: 'ephemeral' } }],
       tools: CACHED_TOOLS,
-      messages,
+      messages: requestMessages,
     };
     // احتياطي الرفض الأمني متاح لـ Fable 5 فقط (الموديل الاحتياطي المدعوم: Opus 4.8)
     if (selectedModel === 'claude-fable-5') {
@@ -609,7 +803,11 @@ export async function runAgent({ apiKey, model, workspace, history, callbacks, s
 
     let data;
     try {
-      const streamFn = providerOf(selectedModel) === 'openrouter' ? callOpenRouterStream : callAnthropicStream;
+      const streamFn = selectedProvider === 'openrouter'
+        ? callOpenRouterStream
+        : selectedProvider === 'openai'
+          ? callOpenAIStream
+          : callAnthropicStream;
       data = await streamFn(apiKey, body, {
         signal,
         onTextDelta: (delta, fullText) => callbacks.onTextDelta?.(delta, fullText),
@@ -630,7 +828,11 @@ export async function runAgent({ apiKey, model, workspace, history, callbacks, s
     }
 
     // إضافة رد المساعد للسجل
-    messages.push({ role: 'assistant', content: data.content });
+    messages.push({
+      role: 'assistant',
+      content: data.content,
+      ...(data.openai_output ? { openai_output: data.openai_output } : {}),
+    });
 
     // إنهاء عرض النصوص المتدفقة وجمع استدعاءات الأدوات
     const toolUses = [];

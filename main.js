@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, safeStorage, session, Menu } = require("electron");
+const { app, BrowserWindow, ipcMain, dialog, shell, safeStorage, session, Menu, screen } = require("electron");
 const path = require("path");
 const fs = require("fs");
 const os = require("os");
@@ -78,12 +78,14 @@ function saveConfig(cfg) {
 }
 
 function createWindow() {
+  const workArea = screen.getPrimaryDisplay().workAreaSize;
   mainWindow = new BrowserWindow({
-    width: 1400,
-    height: 900,
+    width: Math.min(1400, workArea.width),
+    height: Math.min(900, workArea.height),
     minWidth: 900,
     minHeight: 600,
     backgroundColor: "#0d1117",
+    show: false,
     title: "سطر | Satr",
     icon: path.join(__dirname, process.platform === "win32" ? "icon.ico" : "icon.png"),
     autoHideMenuBar: true,
@@ -92,11 +94,18 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       webviewTag: true,
+      autoplayPolicy: "no-user-gesture-required",
     },
   });
-  // خادم Moonshot (Kimi) لا يرسل ترويسات CORS، فنحقنها هنا ليقبل المتصفح الرد
+  // إبقاء نافذة العمل كاملة داخل الشاشة، خصوصًا مع تكبير العرض العالي في ويندوز.
+  mainWindow.center();
+  mainWindow.once("ready-to-show", () => {
+    mainWindow.show();
+    mainWindow.focus();
+  });
+  // نضمن ترويسات CORS لمساري Moonshot وOpenAI لأن الاستدعاء يتم من واجهة Electron المعزولة
   session.defaultSession.webRequest.onHeadersReceived(
-    { urls: ["https://api.moonshot.ai/*"] },
+    { urls: ["https://api.moonshot.ai/*", "https://api.openai.com/*"] },
     (details, cb) => {
       const h = details.responseHeaders || {};
       h["Access-Control-Allow-Origin"] = ["*"];
@@ -177,6 +186,7 @@ const SECRET_KEYS = [
   ["groqKey", "groqKeyEnc"],
   ["moonshotKey", "moonshotKeyEnc"],
   ["openrouterKey", "openrouterKeyEnc"],
+  ["openaiKey", "openaiKeyEnc"],
 ];
 function encryptApiKey(cfg) {
   try {
