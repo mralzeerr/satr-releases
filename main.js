@@ -321,7 +321,10 @@ ipcMain.handle("app:defaultProjectsDir", () => {
 });
 
 // قراءة شجرة الملفات (تتجاهل المجلدات الثقيلة)
-const IGNORE = new Set(["node_modules", ".git", "dist", "build", ".next", "out", ".cache"]);
+const IGNORE = new Set([
+  "node_modules", ".git", "dist", "build", ".next", "out", ".cache",
+  ".dart_tool", "coverage", "Pods", "DerivedData",
+]);
 
 function readTree(dir, depth = 0) {
   if (depth > 8) return [];
@@ -442,6 +445,9 @@ const BINARY_EXT = new Set([
   ".pyc",
   ".wasm",
   ".lock",
+  ".log",
+  ".trace",
+  ".dmp",
 ]);
 
 ipcMain.handle("search:inFiles", (_e, { root, query, maxResults = 300 }) => {
@@ -907,8 +913,16 @@ ipcMain.handle("fs:listAllFiles", (_e, root) => {
       if (out.length >= 2000) return;
       if (IGNORE.has(e.name) || e.name.startsWith(".git")) continue;
       const r = rel ? rel + "/" + e.name : e.name;
-      if (e.isDirectory()) walk(path.join(dir, e.name), r, depth + 1);
-      else out.push(r);
+      if (e.isDirectory()) {
+        walk(path.join(dir, e.name), r, depth + 1);
+      } else {
+        const ext = path.extname(e.name).toLowerCase();
+        if (BINARY_EXT.has(ext) || /(?:^|[._-])(?:bundle|min|generated)(?:[._-]|$)/i.test(e.name)) continue;
+        try {
+          if (fs.statSync(path.join(dir, e.name)).size > 1500000) continue;
+        } catch { continue; }
+        out.push(r);
+      }
     }
   }
   walk(root, "", 0);
@@ -917,6 +931,33 @@ ipcMain.handle("fs:listAllFiles", (_e, root) => {
 
 // ==================== الطرفية / تشغيل الأوامر ====================
 const runningProcs = new Map();
+// مخرجات الأوامر تُحفظ محليًا في حلقة محدودة. الوكيل يطلب مقطعًا عند الحاجة بدل إعادة السجل كاملًا.
+const commandOutputs = new Map();
+const MAX_COMMAND_OUTPUT_CHARS = 300000;
+const MAX_COMMAND_OUTPUTS = 40;
+
+function appendCommandOutput(id, chunk) {
+  const current = commandOutputs.get(id) || "";
+  const next = (current + chunk).slice(-MAX_COMMAND_OUTPUT_CHARS);
+  commandOutputs.delete(id);
+  commandOutputs.set(id, next);
+  while (commandOutputs.size > MAX_COMMAND_OUTPUTS) commandOutputs.delete(commandOutputs.keys().next().value);
+}
+
+ipcMain.handle("term:readOutput", (_e, { id, offset = 0, limit = 12000 } = {}) => {
+  const text = commandOutputs.get(id) || "";
+  const safeLimit = Math.max(1, Math.min(24000, Number(limit) || 12000));
+  const start = offset < 0 ? Math.max(0, text.length + Number(offset)) : Math.max(0, Number(offset) || 0);
+  return {
+    ok: commandOutputs.has(id),
+    id,
+    content: text.slice(start, start + safeLimit),
+    offset: start,
+    nextOffset: Math.min(text.length, start + safeLimit),
+    totalChars: text.length,
+    running: runningProcs.has(id),
+  };
+});
 
 // قتل شجرة العملية كاملة (على ويندوز child.kill لا يقتل العمليات الفرعية مثل node)
 function killTree(child) {
@@ -939,6 +980,7 @@ ipcMain.handle("term:run", (e, { id, command, cwd, timeoutMs }) => {
       process.platform === "win32" ? ["-NoProfile", "-Command", command] : ["-c", command];
     const child = spawn(shell, args, { cwd: cwd || os.homedir(), windowsHide: true });
     runningProcs.set(id, child);
+    commandOutputs.set(id, "");
     let out = "";
     let settled = false;
     let timer = null;
@@ -958,12 +1000,14 @@ ipcMain.handle("term:run", (e, { id, command, cwd, timeoutMs }) => {
     child.stdout.on("data", (d) => {
       const s = d.toString();
       out += s;
+      appendCommandOutput(id, s);
       if (out.length > 200000) out = out.slice(-100000);
       mainWindow.webContents.send("term:data", { id, data: s });
     });
     child.stderr.on("data", (d) => {
       const s = d.toString();
       out += s;
+      appendCommandOutput(id, s);
       if (out.length > 200000) out = out.slice(-100000);
       mainWindow.webContents.send("term:data", { id, data: s });
     });

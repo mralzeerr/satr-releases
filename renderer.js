@@ -8,6 +8,12 @@ import {
   isFreeModel,
   TRANSIENT_ERROR_RE,
 } from "./agent.js";
+import {
+  CONTEXT_TARGET_TOKENS,
+  CONTEXT_WARNING_RATIO,
+  estimateConversationTokens,
+  isExcludedAiPath,
+} from "./context-budget.js";
 
 // ============================================================
 //  حالة التطبيق
@@ -718,6 +724,7 @@ function applyLang(lang) {
   if (langLabel) langLabel.textContent = lang === "ar" ? "EN" : "ع";
   initModelSelect(); // إعادة بناء القائمة لترجمة عناوين المجموعات (أساسية/مجانية)
   updateUsageUI();
+  updateContextMeter();
   if (typeof activeBottomView !== "undefined" && activeBottomView !== "terminal") {
     renderBottomView(activeBottomView);
   }
@@ -901,6 +908,7 @@ const el = {
   termTabs: document.getElementById("term-tabs"),
   modelSelect: document.getElementById("model-select"),
   modelBadge: document.getElementById("model-badge"),
+  contextMeter: document.getElementById("context-meter"),
 };
 
 // ============================================================
@@ -928,6 +936,18 @@ function flashModelBadge() {
   el.modelBadge.classList.remove("flash");
   void el.modelBadge.offsetWidth; // إعادة تشغيل الحركة
   el.modelBadge.classList.add("flash");
+}
+
+function updateContextMeter(tokens = estimateConversationTokens(state.history)) {
+  const value = Math.max(0, Math.round(tokens));
+  const warning = value >= CONTEXT_TARGET_TOKENS * CONTEXT_WARNING_RATIO;
+  el.contextMeter.textContent = state.lang === "ar"
+    ? `السياق الحالي: ${value.toLocaleString()} من ${CONTEXT_TARGET_TOKENS.toLocaleString()}`
+    : `Current context: ${value.toLocaleString()} of ${CONTEXT_TARGET_TOKENS.toLocaleString()}`;
+  el.contextMeter.classList.toggle("warning", warning);
+  el.contextMeter.title = warning
+    ? (state.lang === "ar" ? "تنبيه: تجاوز السياق 80% وسيُلخّص القديم تلقائيًا" : "Warning: context is above 80%; older messages will be summarized")
+    : (state.lang === "ar" ? "ميزانية سياق الإدخال" : "Input context budget");
 }
 
 function initModelSelect() {
@@ -1252,6 +1272,7 @@ btnCloseFolder.addEventListener("click", async () => {
   state.workspace = null;
   state.history = [];
   sessionId = "sess-" + Date.now();
+  updateContextMeter();
   allFiles = [];
   updateWsUI();
   updateWelcome(false);
@@ -3646,6 +3667,27 @@ function addUsageLine(turn) {
 }
 
 let thinkingEl = null;
+let retryNoticeEl = null;
+let retryWaiting = false;
+function showRetryCountdown(status) {
+  const seconds = status?.remainingSeconds || 0;
+  retryWaiting = seconds > 0;
+  document.querySelectorAll(".err-card .err-btn").forEach((button) => { button.disabled = retryWaiting; });
+  if (seconds <= 0) {
+    retryNoticeEl?.remove();
+    retryNoticeEl = null;
+    return;
+  }
+  if (!retryNoticeEl) {
+    retryNoticeEl = document.createElement("div");
+    retryNoticeEl.className = "tool-chip retry-countdown";
+    el.chatLog.appendChild(retryNoticeEl);
+  }
+  retryNoticeEl.textContent = state.lang === "ar"
+    ? `⏳ حد الطلبات 429 — إعادة تلقائية خلال ${seconds}ث (المحاولة ${status.attempt}/${status.maxAttempts})`
+    : `⏳ Rate limited (429) — automatic retry in ${seconds}s (attempt ${status.attempt}/${status.maxAttempts})`;
+  scrollChat();
+}
 function showThinking(show) {
   if (show && !thinkingEl) {
     thinkingEl = document.createElement("div");
@@ -3667,14 +3709,29 @@ function setRunning(running) {
   state.running = running;
   el.sendBtn.textContent = running ? "■" : "➤";
   el.sendBtn.classList.toggle("stop-btn", running);
-  el.chatInput.disabled = running;
+  // يبقى الحقل متاحًا لكتابة طلب بديل؛ إرساله يلغي الطلب السابق أولًا.
+  el.chatInput.disabled = false;
 }
 
+let sendPreparing = false;
+let lastSubmission = { fingerprint: "", at: 0 };
+
 async function sendMessage() {
-  if (state.running) return;
   const text = el.chatInput.value.trim();
+  if (state.running) {
+    if (!text && !pendingImages.length) return;
+    agentAbort?.abort();
+    while (state.running) await new Promise((resolve) => setTimeout(resolve, 25));
+    return sendMessage();
+  }
+  if (sendPreparing) return;
   if (!text && !pendingImages.length) return;
+  const fingerprint = `${sessionId}|${text}|${pendingImages.map((image) => image.data.length).join(",")}`;
+  if (lastSubmission.fingerprint === fingerprint && Date.now() - lastSubmission.at < 1500) return;
+  lastSubmission = { fingerprint, at: Date.now() };
+  sendPreparing = true;
   if (!state.workspace) {
+    sendPreparing = false;
     addAiText(t("openFolderFirst"));
     return;
   }
@@ -3702,12 +3759,17 @@ async function sendMessage() {
   } else {
     content = expanded;
   }
-  if (!(await ensureModelKey())) return;
+  if (!(await ensureModelKey())) {
+    sendPreparing = false;
+    return;
+  }
   state.history.push({ role: "user", content });
+  updateContextMeter();
 
   // نقطة استرجاع جديدة لهذه المهمة — تُسجَّل فيها الملفات قبل تعديلها
   await window.api.ckptBegin((text || t("attachedImg")).slice(0, 60));
 
+  sendPreparing = false;
   await runAgentTurn();
 }
 
@@ -3741,12 +3803,21 @@ async function runAgentTurn() {
     workspace: state.workspace,
     history: state.history,
     signal: agentAbort.signal,
+    conversationId: sessionId,
+    maxOutputTokens: 16000,
     extras: {
-      projectIndex: allFiles.slice(0, 300).join("\n"),
+      // فهرس أسماء محدود ومفلتر فقط؛ لا يُرسل محتوى المشروع كاملًا.
+      projectIndex: allFiles.filter((path) => !isExcludedAiPath(path)).slice(0, 300).join("\n"),
       rules: projectRules,
       learningMode: state.learnMode,
     },
     callbacks: {
+      onContext: (tokens) => updateContextMeter(tokens),
+      onDiagnostic: (diagnostic) => {
+        // التشخيص آمن أصلًا ويحتوي أحجامًا وأعدادًا فقط.
+        window.__satrLastAiDiagnostic = diagnostic;
+      },
+      onRetryTick: (status) => showRetryCountdown(status),
       onTextDelta: (_delta, fullText) => {
         showThinking(false);
         if (!streamEl) {
@@ -3852,6 +3923,7 @@ async function runAgentTurn() {
   });
 
   showThinking(false);
+  showRetryCountdown({ remainingSeconds: 0 });
   setRunning(false);
   agentAbort = null;
 
@@ -3864,6 +3936,7 @@ async function runAgentTurn() {
   await refreshGit();
 
   if (result.messages) state.history = result.messages;
+  updateContextMeter();
   await saveSession();
 
   // بطاقة الحلول تحت تنويه الخطأ: خطأ API / نفاذ حد الخطوات / نفاذ التوكنات
@@ -3928,6 +4001,7 @@ function showErrorCard(errText) {
   const retry = document.createElement("button");
   retry.className = "err-btn primary";
   retry.textContent = t("errRetry");
+  retry.disabled = retryWaiting;
   retry.addEventListener("click", () => {
     clearErrorCard();
     runAgentTurn();
@@ -4129,6 +4203,10 @@ function renderAttachStrip() {
 
 function addPendingImage(file) {
   if (!file || !file.type.startsWith("image/") || pendingImages.length >= 4) return;
+  if (file.size > 6 * 1024 * 1024) {
+    addAiText(state.lang === "ar" ? "⚠️ استُبعدت الصورة لأنها أكبر من 6MB." : "⚠️ Image excluded because it is larger than 6MB.");
+    return;
+  }
   const fr = new FileReader();
   fr.onload = () => {
     const m = String(fr.result).match(/^data:(image\/[\w+.-]+);base64,(.*)$/s);
@@ -4252,9 +4330,10 @@ async function expandMentions(text) {
   }
   if (!mentioned.length) return text;
   let extra = "";
-  for (const rel of [...new Set(mentioned)].slice(0, 5)) {
+  for (const rel of [...new Set(mentioned)].filter((path) => !isExcludedAiPath(path)).slice(0, 5)) {
     const p = state.workspace + SEP + rel.split("/").join(SEP);
     const r = await window.api.readFile(p);
+    // مقطع مرتبط فقط، لا الملف/المشروع كاملًا. 30 ألف حرف حد أقصى لكل ذكر صريح.
     if (r.ok) extra += `\n\n[محتوى الملف @${rel}]:\n\`\`\`\n${r.content.slice(0, 30000)}\n\`\`\``;
   }
   return text + extra;
@@ -4319,6 +4398,7 @@ async function startNewChat() {
   await saveSession();
   sessionId = "sess-" + Date.now();
   state.history = [];
+  updateContextMeter();
   resetChatLog();
   el.chatInput.focus();
 }
@@ -4367,6 +4447,7 @@ async function renderSessionsPanel() {
       if (!s) return;
       sessionId = s.id;
       state.history = s.messages || [];
+      updateContextMeter();
       renderHistory(state.history);
     });
     sessionsList.appendChild(row);
@@ -4695,8 +4776,8 @@ if (chatResizeHandle) {
 }
 
 el.sendBtn.addEventListener("click", () => {
-  if (state.running) {
-    // إيقاف حقيقي: يقطع الطلب الجاري فورًا
+  if (state.running && !el.chatInput.value.trim() && !pendingImages.length) {
+    // بلا طلب بديل: إيقاف حقيقي. مع وجود نص يتولى sendMessage الإلغاء ثم الاستبدال.
     agentAbort?.abort();
   } else {
     sendMessage();

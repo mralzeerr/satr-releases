@@ -1251,6 +1251,27 @@ body.mobile-win {
   color: #e0af68;
   border-color: #e0af68;
 }
+.context-meter {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-dim);
+  font: 10.5px/1.4 var(--font-mono);
+  direction: ltr;
+}
+.context-meter.warning {
+  color: #f2b84b;
+  font-weight: 700;
+}
+.retry-countdown {
+  color: #f2b84b;
+  border-color: color-mix(in srgb, #f2b84b 45%, var(--border));
+}
+.err-btn:disabled {
+  opacity: .5;
+  cursor: not-allowed;
+}
 .model-badge.flash {
   animation: modelFlash 0.8s ease;
 }

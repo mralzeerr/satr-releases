@@ -40,6 +40,7 @@ contextBridge.exposeInMainWorld("api", {
 
   // الطرفية
   runCommand: (payload) => ipcRenderer.invoke("term:run", payload),
+  readCommandOutput: (id, offset, limit) => ipcRenderer.invoke("term:readOutput", { id, offset, limit }),
   killCommand: (id) => ipcRenderer.invoke("term:kill", id),
   listCommands: () => ipcRenderer.invoke("term:list"),
   onTermData: (cb) => ipcRenderer.on("term:data", (_e, d) => cb(d)),
