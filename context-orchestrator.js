@@ -19,6 +19,17 @@ function abortError() {
   return new DOMException("Aborted", "AbortError");
 }
 
+export const REQUEST_OUTPUT_LIMITS = Object.freeze({
+  ghost: 128,
+  block_completion: 256,
+  simple: 2_000,
+  explain_error: 2_000,
+  inline_edit: 4_000,
+  routine: 8_000,
+  deep: 16_000,
+  exceptional: 32_000,
+});
+
 export class TokenRateQueue {
   constructor({ tpmLimit = 1_000_000, safetyRatio = 0.88, windowMs = 60_000, now = () => Date.now() } = {}) {
     this.tpmLimit = tpmLimit;
@@ -38,6 +49,12 @@ export class TokenRateQueue {
     this._prune();
     return Math.max(0, Math.floor(this.tpmLimit * this.safetyRatio)
       - this.reservations.reduce((sum, item) => sum + item.tokens, 0));
+  }
+
+  updateFromHeaders(headers) {
+    const raw = headers?.get?.("x-ratelimit-limit-tokens") || headers?.get?.("x-ratelimit-limit-tokens-minute");
+    const value = Number(String(raw || "").replace(/[^0-9.]/g, ""));
+    if (Number.isFinite(value) && value > 0) this.tpmLimit = value;
   }
 
   async acquire(tokens, { signal, onWait } = {}) {
@@ -72,12 +89,26 @@ export class ContextOrchestrator {
     this.rateQueue = options.rateQueue || new TokenRateQueue(options);
   }
 
-  prepare({ messages = [], systemText = "", tools = [], extras = {}, requestedOutputTokens, mode = "agent" } = {}) {
-    const taskClass = mode === "utility" ? "simple" : classifyTask(messages);
-    const profile = BUDGET_PROFILES[taskClass];
+  prepare({
+    messages = [], systemText = "", tools = [], extras = {}, requestedOutputTokens,
+    mode = "agent", requestKind, workspace = "", model = "", userScope = "local",
+  } = {}) {
+    const inferred = mode === "utility" ? "simple" : classifyTask(messages);
+    const taskClass = requestKind && REQUEST_OUTPUT_LIMITS[requestKind] ? requestKind : inferred;
+    const budgetClass = ["routine", "deep", "simple"].includes(taskClass)
+      ? taskClass
+      : taskClass === "ghost" || taskClass === "block_completion" || taskClass === "explain_error"
+        ? "simple"
+        : taskClass === "inline_edit" ? "routine" : inferred;
+    const profile = BUDGET_PROFILES[budgetClass];
     const uniqueTools = [...new Map(tools.map((tool) => [tool.name, tool])).values()];
     const activeTools = mode === "utility" ? [] : selectToolsForRequest(messages, uniqueTools);
-    const outputTokens = clampMaxOutputTokens(requestedOutputTokens ?? profile.output);
+    const defaultOutput = REQUEST_OUTPUT_LIMITS[taskClass] || profile.output;
+    const requested = requestedOutputTokens == null ? defaultOutput : requestedOutputTokens;
+    const outputTokens = clampMaxOutputTokens(taskClass === "exceptional" ? requested : Math.min(requested, defaultOutput));
+    if (outputTokens === MAX_OUTPUT_TOKENS && taskClass !== "exceptional") {
+      throw new Error("الحد الاستثنائي 32,000 يتطلب requestKind=exceptional وسببًا مسجلًا.");
+    }
     const context = buildContextBudget({
       messages,
       systemText,
@@ -88,7 +119,11 @@ export class ContextOrchestrator {
     if (context.inputTokensEstimated > CONTEXT_HARD_LIMIT_TOKENS || outputTokens > MAX_OUTPUT_TOKENS) {
       throw new Error("أوقف ContextOrchestrator طلبًا يتجاوز الحد الصلب.");
     }
-    return { context, tools: activeTools, outputTokens, taskClass };
+    const cacheKey = this.cacheKey({ workspace, model, userScope, requestKind: taskClass });
+    return {
+      context, tools: activeTools, outputTokens, taskClass, cacheKey,
+      cache: { prompt_cache_key: cacheKey, prompt_cache_retention: "24h" },
+    };
   }
 
   diagnostic({ model, provider, prepared, requestId, iteration }) {
@@ -98,21 +133,26 @@ export class ContextOrchestrator {
     });
   }
 
-  cacheKey({ workspace, model, userScope = "local" }) {
+  cacheKey({ workspace, model, userScope = "local", requestKind = "agent" }) {
     // لا يحتوي المفتاح مسار المستخدم أو أي نص حساس.
-    return `satr:${stableHash(userScope)}:${stableHash(workspace || "none")}:${stableHash(model || "default")}:v1`;
+    return `satr:${stableHash(userScope)}:${stableHash(workspace || "none")}:${stableHash(model || "default")}:${stableHash(requestKind)}:v2`;
   }
 
   async beforeSend(prepared, options = {}) {
     return this.rateQueue.acquire(prepared.context.inputTokensEstimated + prepared.outputTokens, options);
   }
 
+  updateRateLimits(headers) {
+    this.rateQueue.updateFromHeaders(headers);
+  }
+
   complete(diagnostic, usage = {}, { startedAt = Date.now(), attempts = 1 } = {}) {
-    const input = usage.input_tokens || 0;
+    const rawInput = usage.input_tokens || 0;
     const cached = usage.cache_read_input_tokens || usage.cached_input_tokens || 0;
     const cacheWrite = usage.cache_creation_input_tokens || usage.cache_write_input_tokens || 0;
     const output = usage.output_tokens || 0;
     const reasoning = usage.reasoning_tokens || 0;
+    const input = usage.input_tokens_includes_cache ? rawInput : rawInput + cached + cacheWrite;
     return {
       ...diagnostic,
       event: "ai_request_usage",
@@ -121,7 +161,8 @@ export class ContextOrchestrator {
       cache_write_tokens: cacheWrite,
       output_tokens: output,
       reasoning_tokens: reasoning,
-      cache_hit_rate: input + cached > 0 ? cached / (input + cached) : 0,
+      total_tokens: input + output,
+      cache_hit_rate: input > 0 ? cached / input : 0,
       request_attempts: attempts,
       response_time_ms: Math.max(0, Date.now() - startedAt),
     };

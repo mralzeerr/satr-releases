@@ -37,6 +37,7 @@ contextBridge.exposeInMainWorld("api", {
 
   // قائمة الملفات المسطحة
   listAllFiles: (root) => ipcRenderer.invoke("fs:listAllFiles", root),
+  projectIndex: (payload) => ipcRenderer.invoke("fs:projectIndex", payload),
 
   // الطرفية
   runCommand: (payload) => ipcRenderer.invoke("term:run", payload),

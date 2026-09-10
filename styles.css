@@ -263,6 +263,8 @@ button {
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
   z-index: 50;
   display: none;
+  max-height: calc(100vh - 80px);
+  overflow-y: auto;
 }
 .stats-panel.open {
   display: block;
@@ -285,6 +287,11 @@ button {
   color: var(--accent);
   font-weight: 600;
 }
+.stats-details { margin-top: 6px; direction: rtl; }
+.stats-details summary { cursor: pointer; color: var(--text-dim); padding: 8px 0; font-size: 12px; }
+.stats-row.stats-wide { display: block; }
+.stats-row.stats-wide span { display: block; margin-top: 4px; overflow-wrap: anywhere; }
+html[dir="ltr"] .stats-details { direction: ltr; }
 .stats-row.stats-cost span:last-child {
   color: var(--green);
 }

@@ -1,13 +1,14 @@
 {
   "name": "satr",
   "productName": "Satr",
-  "version": "1.7.6",
+  "version": "1.7.7",
   "description": "سطر (Satr) — وكيل برمجي عربي يبني تطبيقاتك بالكامل بالذكاء الاصطناعي",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
     "dist": "electron-builder --win",
-    "test:openai": "node --no-warnings openai-context-test.mjs"
+    "test:openai": "node --no-warnings openai-context-test.mjs",
+    "benchmark:tokens": "node --no-warnings token-economy-benchmark.mjs"
   },
   "build": {
     "appId": "com.aetiger.satr",

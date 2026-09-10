@@ -1,10 +1,6 @@
 import {
-  buildContextBudget,
   clampMaxOutputTokens,
-  DEFAULT_MAX_OUTPUT_TOKENS,
   isExcludedAiPath,
-  safeDiagnostic,
-  selectToolsForRequest,
 } from './context-budget.js';
 import { tokenBudgetManager } from './context-orchestrator.js';
 
@@ -63,13 +59,18 @@ const apiModelFor = (model) => modelInfo(model)?.apiModel || model;
 const apiUrlFor = (model) => (providerOf(model) === 'moonshot' ? MOONSHOT_URL : ANTHROPIC_URL);
 
 // أدوات الوكيل — يقرأها Claude ويقرر متى يستخدمها
-const TOOLS = [
+export const TOOLS = [
   {
     name: 'read_file',
     description: 'اقرأ محتوى ملف من مساحة العمل. استخدمه قبل تعديل أي ملف لمعرفة محتواه الحالي.',
     input_schema: {
       type: 'object',
-      properties: { path: { type: 'string', description: 'المسار الكامل للملف' } },
+      properties: {
+        path: { type: 'string', description: 'المسار الكامل للملف' },
+        query: { type: 'string', description: 'رمز أو نص لاسترجاع مقطع قريب منه بدل الملف كاملًا' },
+        start_line: { type: 'number', description: 'أول سطر مطلوب (اختياري)' },
+        end_line: { type: 'number', description: 'آخر سطر مطلوب (اختياري، بحد 300 سطر)' },
+      },
       required: ['path'],
     },
   },
@@ -155,9 +156,6 @@ const TOOLS = [
 
 function systemPrompt(workspace, extras = {}) {
   const sections = [];
-  if (extras.projectIndex) {
-    sections.push(`خريطة ملفات المشروع (استخدمها لتعرف البنية دون استكشاف متكرر):\n${extras.projectIndex}`);
-  }
   if (extras.rules) {
     sections.push(`تعليمات المستخدم الدائمة لهذا المشروع (من ملف satr.md — التزم بها دائمًا):\n${extras.rules}`);
   }
@@ -182,6 +180,12 @@ ${sections.length ? '\n' + sections.join('\n\n') + '\n' : ''}
 اعمل بشكل استباقي وأكمل المهمة كاملة قبل أن تنهي دورك.`;
 }
 
+function workspaceContextText(extras = {}) {
+  return extras.projectIndex
+    ? `[سياق محلي مسترجع لهذه المهمة — Top-K وليس شجرة المشروع]\n${extras.projectIndex}`
+    : '';
+}
+
 // تنفيذ أداة عبر جسر IPC
 async function execTool(name, input, ctx) {
   const ws = ctx.workspace || '';
@@ -193,6 +197,20 @@ async function execTool(name, input, ctx) {
         }
         const r = await window.api.readFile(input.path);
         if (!r.ok) return `خطأ في القراءة: ${r.error}`;
+        const lines = r.content.split(/\r?\n/);
+        if (input.query) {
+          const found = lines.findIndex((line) => line.toLowerCase().includes(String(input.query).toLowerCase()));
+          if (found >= 0) {
+            const start = Math.max(0, found - 80);
+            const end = Math.min(lines.length, found + 121);
+            return `[مقطع ${start + 1}-${end} من ${lines.length} حول ${input.query}]\n${lines.slice(start, end).join('\n')}`;
+          }
+        }
+        if (Number.isFinite(Number(input.start_line))) {
+          const start = Math.max(0, Math.floor(Number(input.start_line)) - 1);
+          const end = Math.min(lines.length, Math.max(start + 1, Math.min(start + 300, Math.floor(Number(input.end_line)) || start + 300)));
+          return `[مقطع ${start + 1}-${end} من ${lines.length}]\n${lines.slice(start, end).join('\n')}`;
+        }
         const MAX_FILE_CHARS = 120000;
         if (r.content.length > MAX_FILE_CHARS) {
           return `${r.content.slice(0, MAX_FILE_CHARS)}\n[... اقتُطع الملف: الحجم ${r.content.length} حرفًا، أرسل مقطعًا مرتبطًا بالمهمة بدل الملف كاملًا ...]`;
@@ -360,8 +378,13 @@ function abortableDelay(ms, signal, onTick, attempt, maxAttempts) {
 export async function fetchWithRateLimit(url, init, { signal, onRetryTick, maxAttempts = 3 } = {}) {
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     const res = await fetch(url, { ...init, signal });
+    tokenBudgetManager.updateRateLimits(res.headers);
     if (res.ok) return res;
     if (res.status !== 429 || attempt >= maxAttempts || signal?.aborted) await throwApiError(res);
+    const rateDetail = await res.clone().text().catch(() => '');
+    if (/insufficient_quota|billing|monthly quota|payment|required credits|صلاحيات|الفوترة/i.test(rateDetail)) {
+      await throwApiError(res);
+    }
     const retryAfter = retryAfterMs(res);
     // أغلق جسم الرد قبل الانتظار حتى لا يبقى اتصال عالق.
     try { await res.body?.cancel(); } catch {}
@@ -454,12 +477,12 @@ function openAIUsageToAnthropic(u) {
   return { input_tokens: u?.prompt_tokens || 0, output_tokens: u?.completion_tokens || 0 };
 }
 
-async function fetchOpenRouter(apiKey, payload, { signal, onRetryTick } = {}) {
+async function fetchOpenRouter(apiKey, payload, { signal, onRetryTick, maxAttempts } = {}) {
   return fetchWithRateLimit(OPENROUTER_URL, {
     method: 'POST',
     headers: OPENROUTER_HEADERS(apiKey),
     body: JSON.stringify(payload),
-  }, { signal, onRetryTick });
+  }, { signal, onRetryTick, maxAttempts });
 }
 
 // أخطاء ازدحام المزودين المجانيين — تصل أحيانًا داخل البث لا كرمز HTTP
@@ -536,8 +559,8 @@ async function readOpenRouterStream(apiKey, payload, model, { signal, onTextDelt
 }
 
 // استدعاء OpenRouter غير متدفق — للميزات الخفيفة (Ctrl+K وأشباهها)
-async function callOpenRouterOnce(apiKey, body, signal) {
-  const res = await fetchOpenRouter(apiKey, anthropicBodyToOpenAI(body), { signal });
+async function callOpenRouterOnce(apiKey, body, { signal, onRetryTick, maxAttempts } = {}) {
+  const res = await fetchOpenRouter(apiKey, anthropicBodyToOpenAI(body), { signal, onRetryTick, maxAttempts });
   const data = await res.json();
   const choice = data.choices?.[0];
   return {
@@ -613,12 +636,17 @@ function anthropicBodyToResponses(body) {
   const out = {
     model: apiModelFor(body.model),
     instructions,
-    input,
     max_output_tokens: body.max_tokens,
     reasoning: { effort: info.reasoning || 'medium' },
     store: false,
     include: ['reasoning.encrypted_content'],
   };
+  if (body.promptCache?.prompt_cache_key) {
+    out.prompt_cache_key = body.promptCache.prompt_cache_key;
+    // الاسم المدعوم حاليًا في Responses API هو prompt_cache_retention؛
+    // لا نرسل prompt_cache_options غير الموثق حتى لا يرفض الخادم الطلب.
+    out.prompt_cache_retention = body.promptCache.prompt_cache_retention || '24h';
+  }
   if (body.tools?.length) {
     out.tools = body.tools.map((t) => ({
       type: 'function',
@@ -627,6 +655,8 @@ function anthropicBodyToResponses(body) {
       parameters: t.input_schema,
     }));
   }
+  // المحتوى المتغير يأتي بعد التعليمات وتعريفات الأدوات الثابتة لزيادة إصابة الكاش.
+  out.input = input;
   return out;
 }
 
@@ -635,6 +665,9 @@ function responsesUsageToAnthropic(usage) {
     input_tokens: usage?.input_tokens || 0,
     output_tokens: usage?.output_tokens || 0,
     cache_read_input_tokens: usage?.input_tokens_details?.cached_tokens || 0,
+    cache_creation_input_tokens: usage?.input_tokens_details?.cache_write_tokens || 0,
+    reasoning_tokens: usage?.output_tokens_details?.reasoning_tokens || 0,
+    input_tokens_includes_cache: true,
   };
 }
 
@@ -673,16 +706,16 @@ function responseToAnthropic(response, selectedModel) {
   };
 }
 
-async function fetchOpenAI(apiKey, payload, { signal, onRetryTick } = {}) {
+async function fetchOpenAI(apiKey, payload, { signal, onRetryTick, maxAttempts } = {}) {
   return fetchWithRateLimit(OPENAI_RESPONSES_URL, {
     method: 'POST',
     headers: OPENAI_HEADERS(apiKey),
     body: JSON.stringify(payload),
-  }, { signal, onRetryTick });
+  }, { signal, onRetryTick, maxAttempts });
 }
 
-async function callOpenAIOnce(apiKey, body, signal) {
-  const res = await fetchOpenAI(apiKey, anthropicBodyToResponses(body), { signal });
+async function callOpenAIOnce(apiKey, body, { signal, onRetryTick, maxAttempts } = {}) {
+  const res = await fetchOpenAI(apiKey, anthropicBodyToResponses(body), { signal, onRetryTick, maxAttempts });
   const response = await res.json();
   if (response.status === 'failed') throw new Error(response.error?.message || 'OpenAI response failed');
   const data = responseToAnthropic(response, body.model);
@@ -728,25 +761,82 @@ async function callOpenAIStream(apiKey, body, { signal, onTextDelta, onRetryTick
   return responseToAnthropic(completed, body.model);
 }
 
-async function callAnthropic(apiKey, body, signal) {
+async function callAnthropic(apiKey, body, { signal, onRetryTick, maxAttempts } = {}) {
   const res = await fetchWithRateLimit(apiUrlFor(body.model), {
     method: 'POST',
     headers: API_HEADERS(apiKey, body.model),
     body: JSON.stringify(body),
-  }, { signal });
+  }, { signal, onRetryTick, maxAttempts });
   return res.json();
 }
 
-// استدعاء واحد غير متدفق — للميزات الخفيفة (Ctrl+K، شرح الأخطاء، Ghost Text)
-export async function callOnce({ apiKey, model, system, messages, maxTokens = 2048, signal, stopSequences }) {
-  const body = { model, max_tokens: clampMaxOutputTokens(maxTokens), messages };
-  if (system) body.system = system;
-  if (stopSequences) body.stop_sequences = stopSequences;
-  if (providerOf(model) === 'openrouter') return callOpenRouterOnce(apiKey, body, signal);
-  if (providerOf(model) === 'openai') return callOpenAIOnce(apiKey, body, signal);
-  const data = await callAnthropic(apiKey, body, signal);
-  const text = (data.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('');
-  return { text, usage: data.usage, model: data.model, stop_reason: data.stop_reason };
+// البوابة المركزية الوحيدة للطلبات النصية غير الوكيلة (Ctrl+K وGhost وشرح الأخطاء).
+// كل المسارات تمر بالتصنيف والميزانية والطابور والكاش والتشخيص والإلغاء هنا.
+const activeUtilityRequests = new Map();
+export async function requestAIText({
+  apiKey, model, system = '', messages = [], signal, stopSequences,
+  requestKind = 'simple', requestScope = 'global', workspace = '',
+  requestedOutputTokens, onDiagnostic, onRetryTick,
+}) {
+  const selectedModel = model || DEFAULT_MODEL;
+  const provider = providerOf(selectedModel);
+  const prepared = tokenBudgetManager.prepare({
+    messages,
+    systemText: system,
+    tools: [],
+    mode: 'utility',
+    requestKind,
+    requestedOutputTokens,
+    workspace,
+    model: selectedModel,
+  });
+  const scope = `${requestKind}:${requestScope}`;
+  activeUtilityRequests.get(scope)?.abort();
+  const controller = new AbortController();
+  activeUtilityRequests.set(scope, controller);
+  const requestSignal = combinedSignal(signal, controller.signal);
+  const startedAt = Date.now();
+  let attempts = 1;
+  const diagnostic = tokenBudgetManager.diagnostic({
+    model: selectedModel,
+    provider,
+    prepared,
+    requestId: `${requestKind}-${Date.now().toString(36)}`,
+    iteration: 1,
+  });
+  onDiagnostic?.(diagnostic);
+  console.info('[Satr AI diagnostics]', diagnostic);
+  try {
+    await tokenBudgetManager.beforeSend(prepared, { signal: requestSignal });
+    const body = {
+      model: selectedModel,
+      max_tokens: prepared.outputTokens,
+      messages: prepared.context.messages,
+      ...(system ? { system } : {}),
+      ...(stopSequences ? { stop_sequences: stopSequences } : {}),
+      ...(provider === 'openai' ? { promptCache: prepared.cache } : {}),
+    };
+    let result;
+    const requestOptions = {
+      signal: requestSignal,
+      onRetryTick: (status) => {
+        attempts = Math.max(attempts, status?.attempt || 1);
+        onRetryTick?.(status);
+      },
+      maxAttempts: requestKind === 'ghost' ? 1 : 3,
+    };
+    if (provider === 'openrouter') result = await callOpenRouterOnce(apiKey, body, requestOptions);
+    else if (provider === 'openai') result = await callOpenAIOnce(apiKey, body, requestOptions);
+    else {
+      const data = await callAnthropic(apiKey, body, requestOptions);
+      const text = (data.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('');
+      result = { text, usage: data.usage, model: data.model, stop_reason: data.stop_reason };
+    }
+    onDiagnostic?.(tokenBudgetManager.complete(diagnostic, result.usage, { startedAt, attempts }));
+    return { ...result, request: { outputTokens: prepared.outputTokens, cache: prepared.cache } };
+  } finally {
+    if (activeUtilityRequests.get(scope) === controller) activeUtilityRequests.delete(scope);
+  }
 }
 
 // استدعاء متدفق (SSE): يبني الرسالة كاملة ويبث نص كل كتلة أولًا بأول
@@ -877,7 +967,7 @@ function combinedSignal(...signals) {
 // الحلقة الرئيسية للوكيل
 export async function runAgent({
   apiKey, model, workspace, history, callbacks = {}, signal, extras = {},
-  maxOutputTokens = DEFAULT_MAX_OUTPUT_TOKENS, conversationId = workspace || 'default',
+  requestedOutputTokens, conversationId = workspace || 'default',
 }) {
   const previous = activeConversationRequests.get(conversationId);
   previous?.abort();
@@ -887,8 +977,8 @@ export async function runAgent({
   const requestId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   const selectedModel = model || DEFAULT_MODEL;
   const selectedProvider = providerOf(selectedModel);
-  const outputLimit = clampMaxOutputTokens(maxOutputTokens);
   const prompt = systemPrompt(workspace, extras);
+  const dynamicWorkspaceContext = workspaceContextText(extras);
   let messages = sanitizeHistory(history);
   let iterations = 0;
   const MAX = 60;
@@ -897,28 +987,39 @@ export async function runAgent({
     while (iterations < MAX) {
       iterations++;
       const iterationStartedAt = Date.now();
+      let requestAttempts = 1;
 
-      const activeTools = selectToolsForRequest(messages, CACHED_TOOLS);
-      const context = buildContextBudget({ messages, systemText: prompt, tools: activeTools, extras });
+      const prepared = tokenBudgetManager.prepare({
+        messages,
+        systemText: dynamicWorkspaceContext ? `${prompt}\n${dynamicWorkspaceContext}` : prompt,
+        tools: CACHED_TOOLS,
+        extras,
+        requestedOutputTokens,
+        workspace,
+        model: selectedModel,
+      });
+      const activeTools = prepared.tools;
+      const context = prepared.context;
+      const outputLimit = prepared.outputTokens;
       messages = context.messages;
       applyIncrementalCache(messages);
-      const requestMessages = selectedProvider === 'openai'
+      const compactedRequestMessages = selectedProvider === 'openai'
         ? messages
         : messages.map(({ openai_output, ...message }) => message);
-      const diagnostic = safeDiagnostic({
-        model: selectedModel,
-        provider: selectedProvider,
-        context: { ...context, messages: requestMessages },
-        maxOutputTokens: outputLimit,
-        requestId,
-        iteration: iterations,
+      const requestMessages = dynamicWorkspaceContext
+        ? [{ role: 'user', content: dynamicWorkspaceContext }, ...compactedRequestMessages]
+        : compactedRequestMessages;
+      const diagnostic = tokenBudgetManager.diagnostic({
+        model: selectedModel, provider: selectedProvider,
+        prepared: { ...prepared, context: { ...context, messages: requestMessages } },
+        requestId, iteration: iterations,
       });
       // سجل أحجام فقط: لا مفتاح، لا نص رسائل، ولا محتوى ملفات.
       console.info('[Satr AI diagnostics]', diagnostic);
       callbacks.onDiagnostic?.(diagnostic);
       callbacks.onContext?.(context.inputTokensEstimated, context.compacted);
 
-      await tokenBudgetManager.beforeSend({ context, outputTokens: outputLimit }, {
+      await tokenBudgetManager.beforeSend(prepared, {
         signal: requestSignal,
         onWait: (status) => callbacks.onRetryTick?.({
           ...status,
@@ -933,6 +1034,7 @@ export async function runAgent({
         system: [{ type: 'text', text: prompt, cache_control: { type: 'ephemeral' } }],
         tools: activeTools,
         messages: requestMessages,
+        ...(selectedProvider === 'openai' ? { promptCache: prepared.cache } : {}),
       };
     // احتياطي الرفض الأمني متاح لـ Fable 5 فقط (الموديل الاحتياطي المدعوم: Opus 4.8)
     if (selectedModel === 'claude-fable-5') {
@@ -948,7 +1050,10 @@ export async function runAgent({
           : callAnthropicStream;
       data = await streamFn(apiKey, body, {
         signal: requestSignal,
-        onRetryTick: (status) => callbacks.onRetryTick?.(status),
+        onRetryTick: (status) => {
+          requestAttempts = Math.max(requestAttempts, status?.attempt || 1);
+          callbacks.onRetryTick?.(status);
+        },
         onTextDelta: (delta, fullText) => callbacks.onTextDelta?.(delta, fullText),
       });
     } catch (err) {
@@ -963,6 +1068,7 @@ export async function runAgent({
     // سجّل قياس هذا الاستدعاء نفسه (بما فيه خطوات الأدوات والرفض)، دون أي محتوى حساس.
     callbacks.onDiagnostic?.(tokenBudgetManager.complete(diagnostic, data.usage, {
       startedAt: iterationStartedAt,
+      attempts: requestAttempts,
     }));
 
     // معالجة الرفض الأمني
@@ -1037,9 +1143,12 @@ export async function runAgent({
 // اختبار صحة مفتاح API
 export async function testApiKey(apiKey) {
   try {
-    await callAnthropic(apiKey, {
+    await requestAIText({
+      apiKey,
       model: FALLBACK_MODEL,
-      max_tokens: 8,
+      requestKind: 'block_completion',
+      requestScope: 'api-key-test',
+      requestedOutputTokens: 8,
       messages: [{ role: 'user', content: 'مرحبا' }],
     });
     return { ok: true };

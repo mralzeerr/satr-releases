@@ -1,4 +1,8 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
 import {
   buildContextBudget,
   clampMaxOutputTokens,
@@ -8,8 +12,12 @@ import {
   isExcludedAiPath,
   safeDiagnostic,
 } from './context-budget.js';
-import { fetchWithRateLimit, runAgent } from './agent.js';
+import { fetchWithRateLimit, requestAIText, runAgent } from './agent.js';
 import { ContextOrchestrator } from './context-orchestrator.js';
+import { buildInlineEditPayload, LatestRequestController } from './ai-request-builders.js';
+import { calculateUsageCost, normalizeUsage } from './usage-accounting.js';
+const require = createRequire(import.meta.url);
+const { LocalProjectIndex } = require('./project-index.cjs');
 
 const tests = [];
 async function test(name, fn) {
@@ -79,12 +87,18 @@ await test('ContextOrchestrator filters built-in tools and reports safe usage me
     ],
   });
   assert.deepEqual(prepared.tools.map((tool) => tool.name), ['read_file', 'edit_file']);
+  assert.equal(new ContextOrchestrator().prepare({ messages: [{ role: 'user', content: 'سؤال بسيط' }] }).outputTokens, 2000);
+  assert.equal(new ContextOrchestrator().prepare({ messages: [{ role: 'user', content: 'x' }], mode: 'utility', requestKind: 'explain_error' }).outputTokens, 2000);
+  assert.equal(new ContextOrchestrator().prepare({ messages: [{ role: 'user', content: 'x' }], mode: 'utility', requestKind: 'inline_edit' }).outputTokens, 4000);
+  assert.equal(new ContextOrchestrator().prepare({ messages: [{ role: 'user', content: 'x' }], mode: 'utility', requestKind: 'ghost' }).outputTokens, 128);
   const usage = orchestrator.complete({ event: 'ai_request_budget' }, {
     input_tokens: 100, cached_input_tokens: 25, output_tokens: 10, reasoning_tokens: 3,
+    input_tokens_includes_cache: true,
   }, { startedAt: Date.now() - 5 });
   assert.equal(usage.actual_input_tokens, 100);
   assert.equal(usage.cached_input_tokens, 25);
-  assert.equal(usage.cache_hit_rate, 0.2);
+  assert.equal(usage.cache_hit_rate, 0.25);
+  assert.equal(usage.total_tokens, 110);
   assert.ok(usage.response_time_ms >= 0);
   assert.equal(JSON.stringify(usage).includes('package.json'), false);
 });
@@ -141,8 +155,157 @@ await test('ضغط الإرسال المتوازي يلغي الطلب السا�
     assert.equal(a.aborted, true);
     assert.equal(b.done, true);
     assert.equal(calls, 2);
-    assert.equal(bodies[1].max_output_tokens, 16000);
+    assert.equal(bodies[1].max_output_tokens, 2000);
+    assert.match(bodies[1].prompt_cache_key, /^satr:/);
+    assert.equal(bodies[1].prompt_cache_retention, '24h');
   } finally { globalThis.fetch = originalFetch; }
+});
+
+await test('أحدث طلب مستخدم يبقى مطابقًا ولا يُقص سرًا', () => {
+  const current = `نفّذ كل التعليمات التالية دون حذف:\n${'سطر مهم '.repeat(9000)}`;
+  const result = buildContextBudget({
+    messages: [{ role: 'user', content: 'قديم '.repeat(20000) }, { role: 'assistant', content: 'حسنًا' }, { role: 'user', content: current }],
+    systemText: 'system',
+  });
+  assert.equal(result.messages.at(-1).content, current);
+});
+
+await test('Ctrl+K لا يكرر التحديد ويستخدم سياقًا محيطًا محدودًا', () => {
+  const selected = 'const UNIQUE_SELECTED = calculateTotal(items);';
+  const fullText = `${'// before\n'.repeat(1000)}${selected}${'// after\n'.repeat(1000)}`;
+  const start = fullText.indexOf(selected);
+  const payload = buildInlineEditPayload({
+    filePath: 'src/app.js', language: 'javascript', fullText,
+    selectionStart: start, selectionEnd: start + selected.length, instruction: 'حسّن الاسم',
+  });
+  assert.equal(payload.content.split(selected).length - 1, 1);
+  assert.ok(payload.content.length < fullText.length);
+  assert.match(payload.rangeId, /^\d+:\d+:/);
+});
+
+await test('محاسبة OpenAI لا تجمع Cached أو Reasoning مرتين', () => {
+  const raw = {
+    input_tokens: 1000, cache_read_input_tokens: 400, cache_creation_input_tokens: 100,
+    output_tokens: 200, reasoning_tokens: 150, input_tokens_includes_cache: true,
+  };
+  const usage = normalizeUsage(raw);
+  assert.equal(usage.total, 1200);
+  assert.equal(usage.input, 1000);
+  assert.equal(usage.reasoning, 150);
+  const priced = calculateUsageCost(raw, 'gpt-5.6-sol-medium');
+  assert.equal(priced.cost, (500 * 4 + 100 * 5 + 400 * 0.4 + 200 * 20) / 1e6);
+});
+
+await test('Ghost Text يلغي طلب الشبكة القديم ويستخدم 128 توكن وكاشًا معزولًا', async () => {
+  const originalFetch = globalThis.fetch;
+  const bodies = [];
+  let calls = 0;
+  globalThis.fetch = (_url, init) => {
+    calls++;
+    bodies.push(JSON.parse(init.body));
+    if (calls === 1) return new Promise((_resolve, reject) => {
+      init.signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true });
+    });
+    return Promise.resolve(new Response(JSON.stringify({
+      status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: 'x' }] }],
+      usage: { input_tokens: 20, input_tokens_details: { cached_tokens: 5 }, output_tokens: 1, output_tokens_details: { reasoning_tokens: 0 } },
+    }), { status: 200, headers: { 'content-type': 'application/json' } }));
+  };
+  try {
+    const common = {
+      apiKey: 'not-logged', model: 'gpt-5.6-sol-medium', requestKind: 'ghost',
+      requestScope: 'file:///app.js', workspace: 'C:/safe', messages: [{ role: 'user', content: 'x<CURSOR>' }],
+    };
+    const first = requestAIText(common);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const second = requestAIText({ ...common, messages: [{ role: 'user', content: 'xy<CURSOR>' }] });
+    const settled = await Promise.allSettled([first, second]);
+    assert.equal(settled[0].reason?.name, 'AbortError');
+    assert.equal(settled[1].status, 'fulfilled');
+    assert.equal(bodies[1].max_output_tokens, 128);
+    assert.match(bodies[1].prompt_cache_key, /^satr:/);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+await test('LatestRequestController يتجاهل الاستجابة القديمة ويخزن الاقتراح المتطابق محليًا', () => {
+  const controller = new LatestRequestController({ cacheTtlMs: 1000 });
+  const first = controller.begin();
+  const second = controller.begin();
+  assert.equal(first.signal.aborted, true);
+  assert.equal(controller.isCurrent(first.sequence), false);
+  assert.equal(controller.isCurrent(second.sequence), true);
+  controller.setCached('same', 'completion', 100);
+  assert.equal(controller.getCached('same', 500), 'completion');
+  assert.equal(controller.getCached('same', 1200), null);
+});
+
+await test('الفهرس المحلي يحترم gitignore ويحدث ملفًا واحدًا ويسترجع الرمز', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'satr-index-'));
+  try {
+    fs.mkdirSync(path.join(root, 'src'));
+    fs.mkdirSync(path.join(root, 'ignored'));
+    fs.writeFileSync(path.join(root, '.gitignore'), 'ignored/\n*.log\n');
+    fs.writeFileSync(path.join(root, 'src', 'api.js'), 'export function loadCustomer() {}\n');
+    fs.writeFileSync(path.join(root, 'src', 'view.js'), "import { loadCustomer } from './api.js';\n");
+    fs.writeFileSync(path.join(root, 'ignored', 'secret.js'), 'function hidden() {}');
+    fs.writeFileSync(path.join(root, 'debug.log'), 'large log');
+    const index = new LocalProjectIndex(root);
+    const first = index.update();
+    assert.equal(first.indexed, 3); // .gitignore + ملفان نصيان
+    assert.equal(index.entries.has('ignored/secret.js'), false);
+    assert.equal(index.entries.has('debug.log'), false);
+    const second = index.update();
+    assert.equal(second.indexed, 0);
+    fs.writeFileSync(path.join(root, 'src', 'api.js'), 'export function loadCustomer() {}\nexport class CustomerCache {}\n');
+    const third = index.update();
+    assert.equal(third.indexed, 1);
+    assert.equal(index.search('CustomerCache', { topK: 1 })[0].path, 'src/api.js');
+    assert.equal(index.context('CustomerCache').includes('300 paths'), false);
+  } finally {
+    const safeRoot = path.resolve(root);
+    if (safeRoot.startsWith(path.resolve(os.tmpdir()) + path.sep) && path.basename(safeRoot).startsWith('satr-index-')) {
+      fs.rmSync(safeRoot, { recursive: true, force: true });
+    }
+  }
+});
+
+await test('كل مسارات النص والكود العامة تمر عبر prepare ولا يوجد callOnce متجاوز', () => {
+  const agentSource = fs.readFileSync(new URL('./agent.js', import.meta.url), 'utf8');
+  const rendererSource = fs.readFileSync(new URL('./renderer.js', import.meta.url), 'utf8');
+  assert.equal(/export\s+async\s+function\s+callOnce/.test(agentSource), false);
+  assert.equal(/\bcallOnce\s*\(/.test(rendererSource), false);
+  assert.ok((agentSource.match(/tokenBudgetManager\.prepare\s*\(/g) || []).length >= 2);
+  assert.ok((rendererSource.match(/requestAIText\s*\(/g) || []).length >= 3);
+});
+
+await test('لا يمكن تكوين طلب قريب من 844 ألف توكن عبر الواجهة', () => {
+  assert.throws(() => buildContextBudget({
+    messages: [{ role: 'user', content: 'x'.repeat(2_600_000) }],
+    systemText: 'system',
+  }), (error) => error?.code === 'SATR_CONTEXT_TOO_LARGE' && error.currentUser?.originalChars === 2_600_000);
+});
+
+await test('429 الخاص بالفوترة لا يعاد تلقائيًا', async () => {
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls++;
+    return new Response(JSON.stringify({ error: { code: 'insufficient_quota', message: 'billing quota exhausted' } }), { status: 429 });
+  };
+  try {
+    await assert.rejects(fetchWithRateLimit('https://example.test', {}, { maxAttempts: 3 }), /HTTP 429/);
+    assert.equal(calls, 1);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+await test('لوحة الاستهلاك عربية RTL وتعرض التفاصيل دون جمع مضاعف', () => {
+  const html = fs.readFileSync(new URL('./index.html', import.meta.url), 'utf8');
+  const renderer = fs.readFileSync(new URL('./renderer.js', import.meta.url), 'utf8');
+  assert.match(html, /<html[^>]+dir="rtl"/);
+  for (const id of ['st-cache-read', 'st-cache-write', 'st-reasoning', 'st-cache-rate', 'st-savings', 'st-session-cost', 'st-day-cost', 'st-top-sources', 'st-attempts', 'st-waste', 'st-retry-state']) {
+    assert.ok(html.includes(`id="${id}"`), id);
+  }
+  assert.match(renderer, /return u\.input \+ u\.output/);
 });
 
 for (const item of tests) {

@@ -3,8 +3,10 @@ const path = require("path");
 const fs = require("fs");
 const os = require("os");
 const { spawn } = require("child_process");
+const { LocalProjectIndex } = require("./project-index.cjs");
 
 let mainWindow;
+const SMOKE_TEST = process.env.SATR_SMOKE_TEST === "1";
 
 // ملف تخزين الإعدادات (مفتاح API) محليًا على جهاز المستخدم
 const CONFIG_PATH = path.join(app.getPath("userData"), "config.json");
@@ -100,8 +102,10 @@ function createWindow() {
   // إبقاء نافذة العمل كاملة داخل الشاشة، خصوصًا مع تكبير العرض العالي في ويندوز.
   mainWindow.center();
   mainWindow.once("ready-to-show", () => {
-    mainWindow.show();
-    mainWindow.focus();
+    if (!SMOKE_TEST) {
+      mainWindow.show();
+      mainWindow.focus();
+    }
   });
   // نضمن ترويسات CORS لمساري Moonshot وOpenAI لأن الاستدعاء يتم من واجهة Electron المعزولة
   session.defaultSession.webRequest.onHeadersReceived(
@@ -116,6 +120,36 @@ function createWindow() {
   );
 
   mainWindow.loadFile("index.html");
+  if (SMOKE_TEST) {
+    mainWindow.webContents.once("did-finish-load", () => {
+      setTimeout(async () => {
+        try {
+          const result = await mainWindow.webContents.executeJavaScript(`({
+            editor: !!document.getElementById('editor'),
+            terminal: !!document.getElementById('term-container'),
+            chat: !!document.getElementById('chat-input'),
+            ctrlK: !!document.getElementById('inline-edit-input'),
+            ghost: !!document.getElementById('btn-ghost'),
+            usage: !!document.getElementById('st-cache-rate'),
+            rtl: document.documentElement.dir === 'rtl'
+          })`);
+          const ok = Object.values(result).every(Boolean);
+          console.log(ok ? "SATR_SMOKE_OK" : "SATR_SMOKE_FAILED", JSON.stringify(result));
+          forceClose = true;
+          app.exit(ok ? 0 : 1);
+        } catch (error) {
+          console.error("SATR_SMOKE_FAILED", String(error));
+          forceClose = true;
+          app.exit(1);
+        }
+      }, 2_000);
+    });
+    mainWindow.webContents.once("did-fail-load", (_event, code, description) => {
+      console.error("SATR_SMOKE_FAILED", code, description);
+      forceClose = true;
+      app.exit(1);
+    });
+  }
 
   // إغلاق نافذة الموبايل مع المحرر
   mainWindow.on("closed", () => {
@@ -927,6 +961,25 @@ ipcMain.handle("fs:listAllFiles", (_e, root) => {
   }
   walk(root, "", 0);
   return out;
+});
+
+// فهرس محلي تزايدي لسياق الذكاء: يعيد Top-K وصفيًا فقط، بلا إرسال محتوى المشروع.
+const projectIndexes = new Map();
+ipcMain.handle("fs:projectIndex", (_e, { root, query = "", openFiles = [], modifiedFiles = [], topK = 12 } = {}) => {
+  if (!root) return { context: "", entries: [], stats: { indexed: 0, reused: 0, removed: 0, total: 0 } };
+  const resolved = path.resolve(root);
+  let index = projectIndexes.get(resolved);
+  if (!index) {
+    index = new LocalProjectIndex(resolved);
+    projectIndexes.set(resolved, index);
+  }
+  const relative = (file) => {
+    const value = path.isAbsolute(file) ? path.relative(resolved, file) : file;
+    return String(value).replace(/\\/g, "/");
+  };
+  const stats = index.update({ openFiles: openFiles.map(relative), modifiedFiles: modifiedFiles.map(relative) });
+  const entries = index.search(query, { topK: Math.max(1, Math.min(30, Number(topK) || 12)) });
+  return { context: index.context(query, { topK }), entries, stats };
 });
 
 // ==================== الطرفية / تشغيل الأوامر ====================

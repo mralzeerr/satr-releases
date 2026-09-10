@@ -1,7 +1,7 @@
 import {
   runAgent,
   testApiKey,
-  callOnce,
+  requestAIText,
   MODELS,
   DEFAULT_MODEL,
   providerOf,
@@ -14,6 +14,8 @@ import {
   estimateConversationTokens,
   isExcludedAiPath,
 } from "./context-budget.js";
+import { buildGhostPayload, buildInlineEditPayload, LatestRequestController } from "./ai-request-builders.js";
+import { calculateUsageCost, pricingFor } from "./usage-accounting.js";
 
 // ============================================================
 //  حالة التطبيق
@@ -27,6 +29,7 @@ const state = {
   activeFile: null,
   history: [], // سجل المحادثة لـ Claude
   running: false,
+  saving: false,
   lang: "ar",
   theme: "dark",
   learnMode: false,
@@ -39,8 +42,10 @@ const state = {
   voiceName: "",
   ghost: false,
   formatOnSave: true,
-  usage: { input: 0, output: 0, cacheCreate: 0, cacheRead: 0, cost: 0, requests: 0 },
+  usage: { input: 0, output: 0, cacheCreate: 0, cacheRead: 0, reasoning: 0, cost: 0, savings: 0, unknownCostRequests: 0, requests: 0, day: "", dayCost: 0 },
+  audioUsage: { requests: 0, characters: 0 },
   lastTurn: null, // آخر رد: { model, input, output, cost }
+  lastDiagnostic: null,
   crashReports: false, // تقارير الأعطال — لا تُرسل إلا بموافقة صريحة
   liveWrite: true, // كتابة حية: مشاهدة كود المساعد وهو يُكتب مباشرة في المحرر
   mobileMode: false, // وضع معاينة الموبايل
@@ -67,43 +72,6 @@ window.addEventListener("unhandledrejection", (e) => {
     source: "unhandledrejection",
   });
 });
-
-// ============================================================
-//  التسعير التقديري (دولار لكل مليون توكن)
-// ============================================================
-const PRICING = {
-  fable: { in: 10, out: 50 },
-  mythos: { in: 10, out: 50 },
-  "opus-5": { in: 5, out: 25 },
-  "opus-4-8": { in: 5, out: 25 },
-  "opus-4-7": { in: 5, out: 25 },
-  "opus-4-6": { in: 5, out: 25 },
-  "opus-4-5": { in: 5, out: 25 },
-  "opus-3": { in: 15, out: 75 },
-  sonnet: { in: 3, out: 15 },
-  haiku: { in: 1, out: 5 },
-  kimi: { in: 3, out: 15 },
-};
-function priceFor(model) {
-  // المطابقة الدقيقة أولًا — الموديلات المجانية سعرها صفر ويجب ألا تقع في افتراض أعلى سعر
-  const exact = MODELS.find((x) => x.id === model);
-  if (exact?.pricingUnknown) return null;
-  if (exact) return { in: exact.in, out: exact.out };
-  const m = (model || "").toLowerCase();
-  for (const key of Object.keys(PRICING)) {
-    if (m.includes(key)) return PRICING[key];
-  }
-  return PRICING.fable; // افتراض أعلى سعر للحذر
-}
-function costOf(u, model) {
-  const p = priceFor(model);
-  if (!p) return 0;
-  const inp = u.input_tokens || 0;
-  const out = u.output_tokens || 0;
-  const cc = u.cache_creation_input_tokens || 0;
-  const cr = u.cache_read_input_tokens || 0;
-  return ((inp + cc * 1.25 + cr * 0.1) * p.in + out * p.out) / 1e6;
-}
 
 // ============================================================
 //  الترجمة (عربي / English)
@@ -171,6 +139,7 @@ const I18N = {
     outputTokens: "توكنات الإخراج",
     requests: "عدد الطلبات",
     estCost: "التكلفة التقديرية",
+    costUnavailable: "التكلفة غير متاحة — لا يوجد سعر موثّق",
     modelPrices: "أسعار النماذج (دولار لكل مليون توكن — إدخال / إخراج)",
     resetStats: "تصفير العدّاد",
     lastResp: "آخر رد",
@@ -464,6 +433,7 @@ const I18N = {
     outputTokens: "Output tokens",
     requests: "Requests",
     estCost: "Estimated cost",
+    costUnavailable: "Cost unavailable — no verified price",
     modelPrices: "Model rates ($ per 1M tokens — in / out)",
     resetStats: "Reset counter",
     lastResp: "Last response",
@@ -731,10 +701,12 @@ function applyLang(lang) {
   if (typeof voiceUi !== "undefined" && voiceUi.locale) initVoiceLearning();
 }
 
-// إجمالي التوكنات (إدخال + إخراج + تخزين مؤقت)
+const sessionUsage = { cost: 0, tokens: 0 };
+
+// Cached وCache-write داخل input، وReasoning داخل output؛ لا تُجمع مرتين.
 function totalTokens() {
   const u = state.usage;
-  return u.input + u.output + u.cacheCreate + u.cacheRead;
+  return u.input + u.output;
 }
 
 function updateUsageUI() {
@@ -745,18 +717,37 @@ function updateUsageUI() {
     if (n) n.textContent = v;
   };
   set("st-total", total.toLocaleString());
-  set(
-    "st-input",
-    (state.usage.input + state.usage.cacheCreate + state.usage.cacheRead).toLocaleString(),
-  );
+  set("st-total-inline", total.toLocaleString());
+  set("st-input", state.usage.input.toLocaleString());
+  set("st-cache-read", state.usage.cacheRead.toLocaleString());
+  set("st-cache-write", state.usage.cacheCreate.toLocaleString());
   set("st-output", state.usage.output.toLocaleString());
+  set("st-reasoning", state.usage.reasoning.toLocaleString());
   set("st-requests", state.usage.requests.toLocaleString());
-  set("st-cost", "$" + state.usage.cost.toFixed(state.usage.cost < 1 ? 4 : 2));
+  set("st-cost", state.usage.unknownCostRequests
+    ? t("costUnavailable")
+    : "$" + state.usage.cost.toFixed(state.usage.cost < 1 ? 4 : 2));
+  set("st-session-cost", "$" + sessionUsage.cost.toFixed(sessionUsage.cost < 1 ? 4 : 2));
+  set("st-day-cost", "$" + state.usage.dayCost.toFixed(state.usage.dayCost < 1 ? 4 : 2));
+  set("st-cache-rate", state.usage.input ? `${((state.usage.cacheRead / state.usage.input) * 100).toFixed(1)}%` : "0%");
+  set("st-savings", "$" + state.usage.savings.toFixed(4));
+  set("st-audio", `${state.audioUsage.requests} · ${state.audioUsage.characters.toLocaleString()} حرف`);
+  const diagnostic = state.lastDiagnostic;
+  set("st-attempts", String(diagnostic?.request_attempts || 1));
+  const sourceLabels = state.lang === "ar" ? {
+    system_developer_instructions: "التعليمات", conversation_history: "المحادثة",
+    workspace_context: "سياق المشروع", selected_files: "الملفات المحددة",
+    tool_definitions: "تعريفات الأدوات", tool_results: "نتائج الأدوات",
+    terminal_output: "الطرفية", attachments: "المرفقات", current_user_prompt: "طلبك الحالي",
+  } : {};
+  set("st-top-sources", (diagnostic?.top_sources || []).map((source) => `${sourceLabels[source.type] || source.type}: ${source.tokens}`).join(" · ") || "—");
+  const waste = diagnostic && (diagnostic.input_tokens_estimated > 120_000 || diagnostic.max_output_tokens === 32_000);
+  set("st-waste", waste ? (state.lang === "ar" ? "⚠ هدر مرتفع" : "⚠ High usage") : (state.lang === "ar" ? "تلقائي اقتصادي" : "Automatic economy"));
   const lt = state.lastTurn;
   if (lt) {
-    const cost = lt.cost < 0.01 ? lt.cost.toFixed(4) : lt.cost.toFixed(3);
+    const cost = lt.cost == null ? null : lt.cost < 0.01 ? lt.cost.toFixed(4) : lt.cost.toFixed(3);
     set("st-last-model", modelShort(lt.model));
-    set("st-last", `↑ ${lt.input.toLocaleString()} · ↓ ${lt.output.toLocaleString()} · ~$${cost}`);
+    set("st-last", `↑ ${lt.input.toLocaleString()} · ↓ ${lt.output.toLocaleString()} · ${cost == null ? t("costUnavailable") : `~$${cost}`}`);
   }
   renderModelRates();
 }
@@ -774,13 +765,15 @@ function renderModelRates() {
     name.textContent = (current ? "● " : "") + m.label;
     if (current) name.title = t("modelBadgeTitle");
     const rate = document.createElement("span");
+    const verifiedPricing = pricingFor(m.id);
     if (m.free) {
       rate.textContent = "🎁 " + t("freeBadge");
       rate.className = "rate-free";
-    } else if (m.pricingUnknown) {
-      rate.textContent = t("pricingOpenAI");
+    } else if (!verifiedPricing) {
+      rate.textContent = t("costUnavailable");
     } else {
-      rate.textContent = `$${m.in} / $${m.out}`;
+      rate.textContent = `$${verifiedPricing.input} / $${verifiedPricing.output}`;
+      rate.title = `${verifiedPricing.verified} · ${verifiedPricing.source}`;
     }
     row.append(name, rate);
     box.appendChild(row);
@@ -788,7 +781,7 @@ function renderModelRates() {
 }
 
 async function persistUsage() {
-  await window.api.setConfig({ usage: state.usage });
+  await window.api.setConfig({ usage: state.usage, audioUsage: state.audioUsage });
 }
 
 function applyTheme(theme) {
@@ -803,6 +796,7 @@ function applyTheme(theme) {
 
 let monacoEditor = null;
 let monaco = null;
+let lastLargeEditorPasteAt = 0;
 
 // ============================================================
 //  إعداد Monaco
@@ -1056,6 +1050,12 @@ el.modelSelect.addEventListener("change", async () => {
 async function boot() {
   const cfg = await window.api.getConfig();
   if (cfg.usage) state.usage = { ...state.usage, ...cfg.usage };
+  if (cfg.audioUsage) state.audioUsage = { ...state.audioUsage, ...cfg.audioUsage };
+  const today = new Date().toLocaleDateString("en-CA");
+  if (state.usage.day !== today) {
+    state.usage.day = today;
+    state.usage.dayCost = 0;
+  }
   if (cfg.model && MODELS.some((m) => m.id === cfg.model)) state.model = cfg.model;
   initModelSelect();
   state.learnMode = !!cfg.learnMode;
@@ -1407,6 +1407,13 @@ function activateFile(filePath) {
     });
     monacoEditor.onDidChangeCursorPosition(updateEditorStatus);
     monacoEditor.onDidChangeModel(updateEditorStatus);
+    monacoEditor.onDidPaste?.((event) => {
+      const activeModel = monacoEditor.getModel();
+      const pastedChars = event.range && activeModel
+        ? Math.abs(activeModel.getOffsetAt(event.range.getEndPosition()) - activeModel.getOffsetAt(event.range.getStartPosition()))
+        : 0;
+      if (pastedChars > 500) lastLargeEditorPasteAt = Date.now();
+    });
     monaco.editor.onDidChangeMarkers(refreshDiagnostics);
     // Ctrl+K: تحرير مباشر بالذكاء
     monacoEditor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyK, () => openInlineEdit());
@@ -1549,17 +1556,22 @@ async function saveActiveFile() {
   if (!state.activeFile) return;
   const f = state.openFiles.get(state.activeFile);
   if (!f || f.applyingLive) return; // لا حفظ أثناء الكتابة الحية — المحتوى لم يكتمل بعد
-  if (state.formatOnSave) await formatActive();
-  const content = f.model.getValue();
-  const res = await window.api.writeFile(state.activeFile, content);
-  if (res.ok) {
-    f.saved = true;
-    renderTabs();
-    refreshGit();
-    updateGutter(state.activeFile);
-    refreshPreviewSoon(); // تحديث حي للمعاينة بعد الحفظ
-  } else {
-    appendTerminal("فشل الحفظ: " + res.error + "\n", "err");
+  state.saving = true;
+  try {
+    if (state.formatOnSave) await formatActive();
+    const content = f.model.getValue();
+    const res = await window.api.writeFile(state.activeFile, content);
+    if (res.ok) {
+      f.saved = true;
+      renderTabs();
+      refreshGit();
+      updateGutter(state.activeFile);
+      refreshPreviewSoon(); // تحديث حي للمعاينة بعد الحفظ
+    } else {
+      appendTerminal("فشل الحفظ: " + res.error + "\n", "err");
+    }
+  } finally {
+    state.saving = false;
   }
 }
 
@@ -1771,7 +1783,9 @@ document.getElementById("btn-stats").addEventListener("click", toggleStats);
 el.usageBadge.addEventListener("click", toggleStats);
 document.getElementById("btn-reset-stats").addEventListener("click", async () => {
   if (!(await askConfirm(t("resetConfirm")))) return;
-  state.usage = { input: 0, output: 0, cacheCreate: 0, cacheRead: 0, cost: 0, requests: 0 };
+  state.usage = { input: 0, output: 0, cacheCreate: 0, cacheRead: 0, reasoning: 0, cost: 0, savings: 0, unknownCostRequests: 0, requests: 0, day: new Date().toLocaleDateString("en-CA"), dayCost: 0 };
+  sessionUsage.cost = 0;
+  sessionUsage.tokens = 0;
   await persistUsage();
   updateUsageUI();
 });
@@ -3393,6 +3407,10 @@ async function speakSpeechSegment(index) {
       }
       audioBytes = await response.arrayBuffer();
       if (audioBytes.byteLength < 44) throw new Error(menuLabel("استجابة الصوت فارغة أو غير مكتملة.", "The audio response was empty or incomplete."));
+      state.audioUsage.requests += 1;
+      state.audioUsage.characters += segment.text.length;
+      window.api.setConfig({ audioUsage: state.audioUsage });
+      updateUsageUI();
       speechAudioCache.set(cacheKey, audioBytes);
       if (speechAudioCache.size > 40) speechAudioCache.delete(speechAudioCache.keys().next().value);
     }
@@ -3673,6 +3691,10 @@ function showRetryCountdown(status) {
   const seconds = status?.remainingSeconds || 0;
   retryWaiting = seconds > 0;
   document.querySelectorAll(".err-card .err-btn").forEach((button) => { button.disabled = retryWaiting; });
+  const retryState = document.getElementById("st-retry-state");
+  if (retryState) retryState.textContent = seconds > 0
+    ? `${seconds}s · ${status.attempt || 1}/${status.maxAttempts || 1}`
+    : "—";
   if (seconds <= 0) {
     retryNoticeEl?.remove();
     retryNoticeEl = null;
@@ -3687,6 +3709,11 @@ function showRetryCountdown(status) {
     ? `⏳ حد الطلبات 429 — إعادة تلقائية خلال ${seconds}ث (المحاولة ${status.attempt}/${status.maxAttempts})`
     : `⏳ Rate limited (429) — automatic retry in ${seconds}s (attempt ${status.attempt}/${status.maxAttempts})`;
   scrollChat();
+}
+function captureAiDiagnostic(diagnostic) {
+  window.__satrLastAiDiagnostic = diagnostic;
+  state.lastDiagnostic = diagnostic;
+  updateUsageUI();
 }
 function showThinking(show) {
   if (show && !thinkingEl) {
@@ -3797,6 +3824,21 @@ async function runAgentTurn() {
     }
   };
 
+  const latestUserMessage = [...state.history].reverse().find((message) => message.role === "user");
+  const indexQuery = typeof latestUserMessage?.content === "string"
+    ? latestUserMessage.content.slice(0, 4_000)
+    : (latestUserMessage?.content || []).filter((part) => part.type === "text").map((part) => part.text).join("\n").slice(0, 4_000);
+  let projectContext = { context: "" };
+  try {
+    projectContext = await window.api.projectIndex({
+      root: state.workspace,
+      query: indexQuery,
+      openFiles: [...state.openFiles.keys()],
+      modifiedFiles: [...state.openFiles].filter(([, file]) => !file.saved).map(([filePath]) => filePath),
+      topK: 12,
+    });
+  } catch {}
+
   const result = await runAgent({
     apiKey: keyForModel(state.model),
     model: state.model,
@@ -3804,10 +3846,9 @@ async function runAgentTurn() {
     history: state.history,
     signal: agentAbort.signal,
     conversationId: sessionId,
-    maxOutputTokens: 16000,
     extras: {
-      // فهرس أسماء محدود ومفلتر فقط؛ لا يُرسل محتوى المشروع كاملًا.
-      projectIndex: allFiles.filter((path) => !isExcludedAiPath(path)).slice(0, 300).join("\n"),
+      // Top-K من فهرس محلي تزايدي: رموز وعلاقات وHash، لا شجرة عشوائية ولا محتوى كامل.
+      projectIndex: projectContext.context,
       rules: projectRules,
       learningMode: state.learnMode,
     },
@@ -3815,7 +3856,7 @@ async function runAgentTurn() {
       onContext: (tokens) => updateContextMeter(tokens),
       onDiagnostic: (diagnostic) => {
         // التشخيص آمن أصلًا ويحتوي أحجامًا وأعدادًا فقط.
-        window.__satrLastAiDiagnostic = diagnostic;
+        captureAiDiagnostic(diagnostic);
       },
       onRetryTick: (status) => showRetryCountdown(status),
       onTextDelta: (_delta, fullText) => {
@@ -3883,23 +3924,11 @@ async function runAgentTurn() {
       },
       onUsage: (usage, model) => {
         if (usage) {
-          const inp =
-            (usage.input_tokens || 0) +
-            (usage.cache_creation_input_tokens || 0) +
-            (usage.cache_read_input_tokens || 0);
-          const out = usage.output_tokens || 0;
-          const c = costOf(usage, model);
-          // تراكمي (كل الجلسات)
-          state.usage.input += usage.input_tokens || 0;
-          state.usage.output += out;
-          state.usage.cacheCreate += usage.cache_creation_input_tokens || 0;
-          state.usage.cacheRead += usage.cache_read_input_tokens || 0;
-          state.usage.cost += c;
-          state.usage.requests += 1;
+          const recorded = recordTextUsage(usage, model);
           // هذا الرد
-          turn.input += inp;
-          turn.output += out;
-          turn.cost += c;
+          turn.input += recorded.usage.input;
+          turn.output += recorded.usage.output;
+          turn.cost = recorded.cost == null || turn.cost == null ? null : turn.cost + recorded.cost;
           updateUsageUI();
         }
         // إن اختلف الموديل الفعلي عن المختار (احتياطي الرفض)، أظهره في التلميح والشارة
@@ -4091,14 +4120,33 @@ async function loadProjectRules() {
 }
 
 // تتبع استهلاك الاستدعاءات الخفيفة (Ctrl+K، الشرح، الإكمال)
+function recordTextUsage(usage, model) {
+  const recorded = calculateUsageCost(usage, model);
+  const today = new Date().toLocaleDateString("en-CA");
+  if (state.usage.day !== today) {
+    state.usage.day = today;
+    state.usage.dayCost = 0;
+  }
+  state.usage.input += recorded.usage.input;
+  state.usage.output += recorded.usage.output;
+  state.usage.cacheCreate += recorded.usage.cacheWrite;
+  state.usage.cacheRead += recorded.usage.cachedInput;
+  state.usage.reasoning += recorded.usage.reasoning;
+  state.usage.requests += 1;
+  sessionUsage.tokens += recorded.usage.total;
+  if (recorded.cost == null) state.usage.unknownCostRequests += 1;
+  else {
+    state.usage.cost += recorded.cost;
+    state.usage.dayCost += recorded.cost;
+    state.usage.savings += recorded.savings || 0;
+    sessionUsage.cost += recorded.cost;
+  }
+  return recorded;
+}
+
 function trackUsage(usage, model) {
   if (!usage) return;
-  state.usage.input += usage.input_tokens || 0;
-  state.usage.output += usage.output_tokens || 0;
-  state.usage.cacheCreate += usage.cache_creation_input_tokens || 0;
-  state.usage.cacheRead += usage.cache_read_input_tokens || 0;
-  state.usage.cost += costOf(usage, model);
-  state.usage.requests += 1;
+  recordTextUsage(usage, model);
   updateUsageUI();
   persistUsage();
 }
@@ -5848,23 +5896,30 @@ inlineEditInput.addEventListener("keydown", async (e) => {
   const model = f.model;
   const sel = monacoEditor.getSelection();
   const hasSel = sel && !sel.isEmpty();
-  const target = hasSel ? model.getValueInRange(sel) : model.getValue();
-  const fileContent = model.getValue().slice(0, 30000);
-  const lang = langFromPath(state.activeFile);
-
+  const fullText = model.getValue();
+  const cursorOffset = model.getOffsetAt(monacoEditor.getPosition());
+  const payload = buildInlineEditPayload({
+    filePath: state.activeFile,
+    language: langFromPath(state.activeFile),
+    fullText,
+    selectionStart: hasSel ? model.getOffsetAt(sel.getStartPosition()) : undefined,
+    selectionEnd: hasSel ? model.getOffsetAt(sel.getEndPosition()) : undefined,
+    cursorOffset,
+    instruction,
+  });
+  const target = payload.target;
   try {
-    const r = await callOnce({
+    const r = await requestAIText({
       apiKey: keyForModel(state.model),
       model: state.model,
-      maxTokens: 8000,
+      requestKind: "inline_edit",
+      requestScope: `inline:${state.activeFile}`,
+      workspace: state.workspace,
+      onDiagnostic: captureAiDiagnostic,
+      onRetryTick: showRetryCountdown,
       system:
         "أنت محرر كود دقيق. يعطيك المستخدم كودًا وتعليمات تعديل. أعد فقط الكود البديل كاملًا داخل كتلة كود واحدة، دون أي شرح قبلها أو بعدها.",
-      messages: [
-        {
-          role: "user",
-          content: `الملف: ${state.activeFile}\nاللغة: ${lang}\n\nمحتوى الملف كاملًا (للسياق):\n\`\`\`\n${fileContent}\n\`\`\`\n\n${hasSel ? `الجزء المطلوب تعديله فقط:\n\`\`\`\n${target}\n\`\`\`` : "المطلوب تعديل الملف كاملًا."}\n\nالتعليمات: ${instruction}\n\nأعد ${hasSel ? "الجزء البديل فقط" : "الملف كاملًا بعد التعديل"} داخل كتلة كود واحدة.`,
-        },
-      ],
+      messages: [{ role: "user", content: payload.content }],
     });
     trackUsage(r.usage, r.model);
     let code = r.text.trim();
@@ -5873,11 +5928,10 @@ inlineEditInput.addEventListener("keydown", async (e) => {
     closeInlineEdit();
     // عرض الفرق مع أزرار قبول/رفض
     showDiff(state.activeFile, target, code, () => {
-      if (hasSel) {
-        monacoEditor.executeEdits("satr-inline", [{ range: sel, text: code }]);
-      } else {
-        model.setValue(code);
-      }
+      const range = hasSel
+        ? sel
+        : monaco.Range.fromPositions(model.getPositionAt(payload.start), model.getPositionAt(payload.end));
+      monacoEditor.executeEdits("satr-inline", [{ range, text: code }]);
     });
   } catch (err) {
     closeInlineEdit();
@@ -5888,14 +5942,39 @@ inlineEditInput.addEventListener("keydown", async (e) => {
 // ============================================================
 //  الإكمال الذكي أثناء الكتابة (Ghost Text — Haiku)
 // ============================================================
+const ghostRequests = new LatestRequestController({ cacheTtlMs: 30_000 });
+const ghostLastLengths = new Map();
+
+function waitForGhostDebounce(ms, signal) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(resolve, ms);
+    signal.addEventListener("abort", () => {
+      clearTimeout(timer);
+      reject(new DOMException("Aborted", "AbortError"));
+    }, { once: true });
+  });
+}
+
 function setupGhostProvider() {
   monaco.languages.registerInlineCompletionsProvider(
     { pattern: "**" },
     {
       async provideInlineCompletions(model, position, _context, token) {
-        if (!state.ghost || !state.apiKey || state.running) return { items: [] };
-        await new Promise((r) => setTimeout(r, 600));
-        if (token.isCancellationRequested) return { items: [] };
+        if (!state.ghost || !state.apiKey || state.running || state.saving) return { items: [] };
+        if ((monacoEditor?.getSelections()?.length || 1) > 1) return { items: [] };
+        if (Date.now() - lastLargeEditorPasteAt < 1_500) return { items: [] };
+        const request = ghostRequests.begin();
+        const cancellation = token.onCancellationRequested?.(() => ghostRequests.cancel(request.sequence));
+        try {
+          await waitForGhostDebounce(700, request.signal);
+        } catch {
+          cancellation?.dispose?.();
+          return { items: [] };
+        }
+        if (token.isCancellationRequested || !ghostRequests.isCurrent(request.sequence)) {
+          cancellation?.dispose?.();
+          return { items: [] };
+        }
         const before = model.getValueInRange({
           startLineNumber: Math.max(1, position.lineNumber - 40),
           startColumn: 1,
@@ -5909,27 +5988,43 @@ function setupGhostProvider() {
           endLineNumber: endLine,
           endColumn: model.getLineMaxColumn(endLine),
         });
+        const built = buildGhostPayload({ language: model.getLanguageId(), before, after });
+        const uri = model.uri.toString();
+        const previousLength = ghostLastLengths.get(uri);
+        const currentLength = model.getValueLength();
+        if (previousLength != null && Math.abs(currentLength - previousLength) < 2) {
+          cancellation?.dispose?.();
+          return { items: [] };
+        }
+        ghostLastLengths.set(uri, currentLength);
+        const cached = ghostRequests.getCached(built.fingerprint);
+        if (cached != null) {
+          cancellation?.dispose?.();
+          return cached ? { items: [{ insertText: cached }] } : { items: [] };
+        }
         try {
-          const r = await callOnce({
+          const r = await requestAIText({
             apiKey: state.apiKey,
             model: "claude-haiku-4-5",
-            maxTokens: 160,
+            requestKind: "ghost",
+            requestScope: uri,
+            workspace: state.workspace,
+            signal: request.signal,
+            onDiagnostic: captureAiDiagnostic,
             system:
               "أنت محرك إكمال كود. أعد فقط النص الذي يُدرج مكان <CURSOR> لإكمال الكود بشكل طبيعي. بلا شرح، بلا كتل كود، بلا تكرار لما قبل المؤشر. إن لم يكن هناك إكمال منطقي أعد نصًا فارغًا.",
-            messages: [
-              {
-                role: "user",
-                content: `اللغة: ${model.getLanguageId()}\n${before}<CURSOR>${after}`,
-              },
-            ],
+            messages: [{ role: "user", content: built.content }],
           });
           trackUsage(r.usage, r.model);
-          if (token.isCancellationRequested) return { items: [] };
+          if (token.isCancellationRequested || !ghostRequests.isCurrent(request.sequence)) return { items: [] };
           let text = r.text.replace(/^```[\w]*\n?/, "").replace(/\n?```\s*$/, "");
+          ghostRequests.setCached(built.fingerprint, text);
           if (!text.trim()) return { items: [] };
           return { items: [{ insertText: text }] };
         } catch {
           return { items: [] };
+        } finally {
+          cancellation?.dispose?.();
         }
       },
       freeInlineCompletions() {},
@@ -6043,10 +6138,14 @@ explainBtn.addEventListener("click", async () => {
   explainBtn.disabled = true;
   showThinking(true);
   try {
-    const r = await callOnce({
+    const r = await requestAIText({
       apiKey: state.apiKey,
       model: "claude-haiku-4-5",
-      maxTokens: 1000,
+      requestKind: "explain_error",
+      requestScope: `explain:${lastFailure.cmd}`,
+      workspace: state.workspace,
+      onDiagnostic: captureAiDiagnostic,
+      onRetryTick: showRetryCountdown,
       system:
         state.lang === "ar"
           ? "أنت خبير يشرح أخطاء البرمجة للمبتدئين بالعربية. اشرح سبب الخطأ ببساطة في سطرين إلى أربعة، ثم اقترح الحل خطوة بخطوة بإيجاز."

@@ -7,7 +7,7 @@ export const BUDGET_PROFILES = Object.freeze({
 export const CONTEXT_TARGET_TOKENS = BUDGET_PROFILES.deep.input;
 export const CONTEXT_HARD_LIMIT_TOKENS = 160_000;
 export const CONTEXT_WARNING_RATIO = 0.8;
-export const MAX_HISTORY_MESSAGES = 20;
+export const MAX_HISTORY_MESSAGES = 12;
 export const DEFAULT_MAX_OUTPUT_TOKENS = BUDGET_PROFILES.deep.output;
 export const MAX_OUTPUT_TOKENS = 32_000;
 
@@ -119,7 +119,7 @@ function messageText(message) {
   return (message?.content || []).map(blockText).filter(Boolean).join("\n");
 }
 
-function hashText(text) {
+export function hashText(text) {
   let hash = 2166136261;
   const value = String(text || "");
   for (let i = 0; i < value.length; i++) hash = Math.imul(hash ^ value.charCodeAt(i), 16777619);
@@ -167,8 +167,21 @@ function clipText(text, maxChars, keepTail = false) {
 export function deduplicateMessages(messages = []) {
   const seenToolResults = new Set();
   const seenFileBlocks = new Set();
-  return messages.filter(Boolean).map((message) => {
+  const filtered = messages.filter(Boolean);
+  const latestUserIndex = filtered.findLastIndex((message) => isActualUserMessage(message));
+  // أحدث طلب للمستخدم عقد غير قابل للتغيير: لا نقصه ولا نستبدل أجزاءه أثناء إزالة التكرار.
+  // تُزال النسخ الأقدم من الملفات المرفقة بدل المساس بالطلب الحالي.
+  const latestText = latestUserIndex >= 0 ? messageText(filtered[latestUserIndex]) : "";
+  if (latestText.length <= 200_000) {
+    for (const match of latestText.matchAll(/\[محتوى الملف @([^\]]+)\]:\s*```[\s\S]*?```/g)) {
+      seenFileBlocks.add(String(match[1]).replace(/\\/g, "/").toLowerCase());
+    }
+  }
+  return filtered.map((message, messageIndex) => {
     if (!Array.isArray(message.content)) return { ...message };
+    if (messageIndex === latestUserIndex) {
+      return { ...message, content: message.content.map((block) => ({ ...block })) };
+    }
     const seenBlocks = new Set();
     const content = [];
     for (const block of message.content) {
@@ -197,9 +210,10 @@ export function deduplicateMessages(messages = []) {
   });
 }
 
-function compactMessage(message, keepOpenAiOutput) {
+function compactMessage(message, keepOpenAiOutput, preserveCurrentUser = false) {
   const copy = { ...message };
   if (!keepOpenAiOutput) delete copy.openai_output;
+  if (preserveCurrentUser) return copy;
   if (typeof copy.content === "string") {
     copy.content = clipText(copy.content, 60_000, copy.role !== "user");
     return copy;
@@ -306,18 +320,19 @@ function latestActualUserMessage(messages = []) {
 export function classifyTask(messages = []) {
   const last = latestActualUserMessage(messages);
   const text = messageText(last).toLowerCase();
+  if (text.length > 80_000) return "deep";
+  const intentText = text.slice(0, 20_000);
   const files = new Set(
-    [...text.matchAll(/@[\w./\\-]+|[\w./\\-]+\.[a-z0-9]{1,8}/gi)].map((m) => m[0]),
+    [...intentText.matchAll(/@[\w./\\-]+|[\w./\\-]+\.[a-z0-9]{1,8}/gi)].map((m) => m[0]),
   );
   if (
     files.size >= 3 ||
-    text.length > 5000 ||
-    /متعدد|عميق|architecture|migration|refactor|مشروع كامل|ثلاثة ملفات/i.test(text)
+    /متعدد|عميق|architecture|migration|refactor|مشروع كامل|ثلاثة ملفات/i.test(intentText)
   )
     return "deep";
   if (
     files.size ||
-    /عدّل|أنشئ|اصلح|أصلح|نفّ?ذ|ابن|اختبر|شغّل|code|implement|fix|test|run/i.test(text)
+    /عدّل|أنشئ|اصلح|أصلح|نفّ?ذ|ابن|اختبر|شغّل|code|implement|fix|test|run/i.test(intentText)
   )
     return "routine";
   return "simple";
@@ -351,7 +366,7 @@ export function selectToolsForRequest(messages = [], tools = []) {
 function estimateBlock(block) {
   if (block?.type === "image") {
     const bytes = Math.ceil((block.source?.data?.length || 0) * 0.75);
-    return Math.min(20_000, Math.ceil(bytes / 50) + 85);
+    return Math.ceil(bytes / 50) + 85;
   }
   return estimateTextTokens(blockText(block));
 }
@@ -435,11 +450,44 @@ export function buildContextBudget({
   extras = {},
   targetInputTokens,
 } = {}) {
+  const originalLatest = latestActualUserMessage(messages);
+  const originalLatestText = messageText(originalLatest);
+  // حاجز ثابت الزمن قبل مصنف المسارات؛ يمنع regex من فحص حمولة بملايين الأحرف.
+  if (originalLatestText.length > CONTEXT_HARD_LIMIT_TOKENS * 3) {
+    const error = new Error(
+      `طلبك الحالي محفوظ كاملًا لكنه أكبر من الحد الآمن. لم يُرسل ولم يُقص؛ قسّمه إلى ${Math.ceil(originalLatestText.length / (CONTEXT_HARD_LIMIT_TOKENS * 3))} أجزاء أو أرفق الملفات للاسترجاع المحلي.`,
+    );
+    error.code = "SATR_CONTEXT_TOO_LARGE";
+    error.currentUser = {
+      hash: hashText(originalLatestText), originalChars: originalLatestText.length,
+      suggestedChunks: Math.ceil(originalLatestText.length / (CONTEXT_HARD_LIMIT_TOKENS * 3)),
+    };
+    throw error;
+  }
   const taskClass = classifyTask(messages);
   const target = Math.min(
     targetInputTokens || BUDGET_PROFILES[taskClass].input,
     CONTEXT_HARD_LIMIT_TOKENS,
   );
+  const oversizedImage = Array.isArray(originalLatest?.content)
+    && originalLatest.content.find((block) => block.type === "image" && (block.source?.data?.length || 0) > 8_000_000);
+  if (oversizedImage) {
+    const error = new Error("الصورة الحالية محفوظة لكنها أكبر من حد سياق الذكاء الآمن. لم تُرسل ولم تُضغط سرًا؛ صغّر الصورة ثم أعد المحاولة.");
+    error.code = "SATR_ATTACHMENT_TOO_LARGE";
+    throw error;
+  }
+  const minimumEstimate = estimateTextTokens(systemText) + estimateTextTokens(tools) + estimateTextTokens(originalLatestText);
+  if (minimumEstimate > CONTEXT_HARD_LIMIT_TOKENS) {
+    const error = new Error(
+      `طلبك الحالي محفوظ كاملًا لكنه يتجاوز الحد الآمن ${CONTEXT_HARD_LIMIT_TOKENS.toLocaleString("en-US")} توكن (${minimumEstimate.toLocaleString("en-US")}). لم يُرسل ولم يُقص؛ قسّم النص أو أرفق الملفات واطلب مقاطع محددة.`,
+    );
+    error.code = "SATR_CONTEXT_TOO_LARGE";
+    error.currentUser = {
+      hash: hashText(originalLatestText), originalChars: originalLatestText.length,
+      suggestedChunks: Math.max(2, Math.ceil(minimumEstimate / target)),
+    };
+    throw error;
+  }
   const clean = deduplicateMessages(messages);
   const existingMemory = clean.filter((m) => m.context_summary);
   const ordinary = clean.filter((m) => !m.context_summary);
@@ -447,7 +495,8 @@ export function buildContextBudget({
   const older = [...existingMemory, ...ordinary.slice(0, split)];
   let recent = removeOrphanedToolResults(ordinary.slice(split));
   const lastAssistant = recent.findLastIndex((m) => m.role === "assistant");
-  recent = recent.map((m, i) => compactMessage(m, i === lastAssistant));
+  const currentUser = recent.findLastIndex(isActualUserMessage);
+  recent = recent.map((m, i) => compactMessage(m, i === lastAssistant, i === currentUser));
   const summarized = [...older];
   const assemble = () => {
     const memory = summarized.length ? buildDecisionMemory(summarized) : "";
@@ -487,9 +536,18 @@ export function buildContextBudget({
     estimate = estimateRequestTokens({ messages: budgeted, systemText, tools });
   }
   if (estimate > CONTEXT_HARD_LIMIT_TOKENS) {
-    throw new Error(
-      `تجاوز السياق الحد الصلب ${CONTEXT_HARD_LIMIT_TOKENS.toLocaleString("en-US")} توكن بعد الضغط (${estimate.toLocaleString("en-US")}). قُسّمت المهمة؛ أرسل المرفق الكبير على دفعات.`,
+    const latest = latestActualUserMessage(budgeted);
+    const latestText = messageText(latest);
+    const error = new Error(
+      `طلبك الحالي محفوظ كاملًا لكنه يتجاوز الحد الآمن ${CONTEXT_HARD_LIMIT_TOKENS.toLocaleString("en-US")} توكن (${estimate.toLocaleString("en-US")}). لم يُرسل ولم يُقص؛ قسّم النص أو أرفق الملفات واطلب مقاطع محددة.`,
     );
+    error.code = "SATR_CONTEXT_TOO_LARGE";
+    error.currentUser = {
+      hash: hashText(latestText),
+      originalChars: latestText.length,
+      suggestedChunks: Math.max(2, Math.ceil(estimate / target)),
+    };
+    throw error;
   }
   const breakdown = sourceBreakdown(budgeted, systemText, tools, extras);
   const sources = Object.entries(breakdown).map(([type, estimated_tokens]) => ({
