@@ -10,7 +10,6 @@ const baseline = await import(`data:text/javascript;base64,${Buffer.from(baselin
 const orchestrator = new ContextOrchestrator();
 const system = 'تعليمات سطر الثابتة\n' + 'قاعدة ثابتة\n'.repeat(250);
 
-function money(input, output) { return (input * 4 + output * 20) / 1_000_000; }
 function row(name, beforeInput, afterInput, beforeOutput, afterOutput, beforeRequests = 1, afterRequests = 1) {
   const beforeReserved = beforeInput + beforeOutput;
   const afterReserved = afterInput + afterOutput;
@@ -22,9 +21,9 @@ function row(name, beforeInput, afterInput, beforeOutput, afterOutput, beforeReq
     after_output_limit: afterOutput,
     before_requests: beforeRequests,
     after_requests: afterRequests,
-    before_max_cost_usd: +money(beforeInput, beforeOutput).toFixed(6),
-    after_max_cost_usd: +money(afterInput, afterOutput).toFixed(6),
-    reduction_pct: +((1 - afterReserved / beforeReserved) * 100).toFixed(1),
+    input_reduction_pct: +((1 - afterInput / beforeInput) * 100).toFixed(1),
+    reserved_capacity_reduction_pct: +((1 - afterReserved / beforeReserved) * 100).toFixed(1),
+    actual_cost_usd: null,
     cached_tokens: 0,
     cache_write_tokens: 0,
     reasoning_tokens: 0,
@@ -77,4 +76,8 @@ const rows = [];
 }
 
 console.table(rows);
+const median = (values) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
+console.log('Median input-token reduction:', `${median(rows.map((item) => item.input_reduction_pct)).toFixed(1)}%`);
+console.log('Median reserved-capacity/TPM reduction:', `${median(rows.map((item) => item.reserved_capacity_reduction_pct)).toFixed(1)}%`);
+console.log('Actual financial savings: unavailable in this synthetic benchmark; calculate from API usage only.');
 console.log(JSON.stringify(rows, null, 2));

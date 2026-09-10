@@ -19,6 +19,17 @@ function abortError() {
   return new DOMException("Aborted", "AbortError");
 }
 
+function promptCacheConfig(model, promptCacheKey) {
+  const normalized = String(model || "").toLowerCase();
+  if (/^gpt-5\.6(?:-|$)/.test(normalized)) {
+    return {
+      prompt_cache_key: promptCacheKey,
+      prompt_cache_options: { mode: "implicit", ttl: "30m" },
+    };
+  }
+  return { prompt_cache_key: promptCacheKey, prompt_cache_retention: "24h" };
+}
+
 export const REQUEST_OUTPUT_LIMITS = Object.freeze({
   ghost: 128,
   block_completion: 256,
@@ -122,7 +133,7 @@ export class ContextOrchestrator {
     const cacheKey = this.cacheKey({ workspace, model, userScope, requestKind: taskClass });
     return {
       context, tools: activeTools, outputTokens, taskClass, cacheKey,
-      cache: { prompt_cache_key: cacheKey, prompt_cache_retention: "24h" },
+      cache: promptCacheConfig(model, cacheKey),
     };
   }
 

@@ -138,7 +138,7 @@ const I18N = {
     inputTokens: "توكنات الإدخال",
     outputTokens: "توكنات الإخراج",
     requests: "عدد الطلبات",
-    estCost: "التكلفة التقديرية",
+    estCost: "تكلفة usage الفعلي (محسوبة)",
     costUnavailable: "التكلفة غير متاحة — لا يوجد سعر موثّق",
     modelPrices: "أسعار النماذج (دولار لكل مليون توكن — إدخال / إخراج)",
     resetStats: "تصفير العدّاد",
@@ -432,7 +432,7 @@ const I18N = {
     inputTokens: "Input tokens",
     outputTokens: "Output tokens",
     requests: "Requests",
-    estCost: "Estimated cost",
+    estCost: "Calculated cost from actual usage",
     costUnavailable: "Cost unavailable — no verified price",
     modelPrices: "Model rates ($ per 1M tokens — in / out)",
     resetStats: "Reset counter",
@@ -730,9 +730,15 @@ function updateUsageUI() {
   set("st-session-cost", "$" + sessionUsage.cost.toFixed(sessionUsage.cost < 1 ? 4 : 2));
   set("st-day-cost", "$" + state.usage.dayCost.toFixed(state.usage.dayCost < 1 ? 4 : 2));
   set("st-cache-rate", state.usage.input ? `${((state.usage.cacheRead / state.usage.input) * 100).toFixed(1)}%` : "0%");
-  set("st-savings", "$" + state.usage.savings.toFixed(4));
+  const savings = state.usage.savings;
+  set("st-savings", `${savings < 0 ? "-" : ""}$${Math.abs(savings).toFixed(4)}`);
   set("st-audio", `${state.audioUsage.requests} · ${state.audioUsage.characters.toLocaleString()} حرف`);
   const diagnostic = state.lastDiagnostic;
+  const reservedCapacity = diagnostic
+    ? (diagnostic.input_tokens_estimated || 0) + (diagnostic.max_output_tokens || 0)
+    : null;
+  set("st-reserved-capacity", reservedCapacity == null ? "—" : reservedCapacity.toLocaleString());
+  set("st-actual-request-total", diagnostic?.total_tokens == null ? "—" : diagnostic.total_tokens.toLocaleString());
   set("st-attempts", String(diagnostic?.request_attempts || 1));
   const sourceLabels = state.lang === "ar" ? {
     system_developer_instructions: "التعليمات", conversation_history: "المحادثة",

@@ -157,7 +157,8 @@ await test('ضغط الإرسال المتوازي يلغي الطلب السا�
     assert.equal(calls, 2);
     assert.equal(bodies[1].max_output_tokens, 2000);
     assert.match(bodies[1].prompt_cache_key, /^satr:/);
-    assert.equal(bodies[1].prompt_cache_retention, '24h');
+    assert.deepEqual(bodies[1].prompt_cache_options, { mode: 'implicit', ttl: '30m' });
+    assert.equal(bodies[1].prompt_cache_retention, undefined);
   } finally { globalThis.fetch = originalFetch; }
 });
 
@@ -194,6 +195,12 @@ await test('محاسبة OpenAI لا تجمع Cached أو Reasoning مرتين',
   assert.equal(usage.reasoning, 150);
   const priced = calculateUsageCost(raw, 'gpt-5.6-sol-medium');
   assert.equal(priced.cost, (500 * 4 + 100 * 5 + 400 * 0.4 + 200 * 20) / 1e6);
+  assert.equal(priced.savings, (1000 * 4 + 200 * 20) / 1e6 - priced.cost);
+  const cacheWriteOnly = calculateUsageCost({
+    input_tokens: 1000, cache_creation_input_tokens: 1000,
+    input_tokens_includes_cache: true,
+  }, 'gpt-5.6-sol-medium');
+  assert.ok(cacheWriteOnly.savings < 0);
 });
 
 await test('Ghost Text يلغي طلب الشبكة القديم ويستخدم 128 توكن وكاشًا معزولًا', async () => {
@@ -224,6 +231,7 @@ await test('Ghost Text يلغي طلب الشبكة القديم ويستخدم 
     assert.equal(settled[1].status, 'fulfilled');
     assert.equal(bodies[1].max_output_tokens, 128);
     assert.match(bodies[1].prompt_cache_key, /^satr:/);
+    assert.deepEqual(bodies[1].prompt_cache_options, { mode: 'implicit', ttl: '30m' });
   } finally { globalThis.fetch = originalFetch; }
 });
 
@@ -302,7 +310,7 @@ await test('لوحة الاستهلاك عربية RTL وتعرض التفاصي
   const html = fs.readFileSync(new URL('./index.html', import.meta.url), 'utf8');
   const renderer = fs.readFileSync(new URL('./renderer.js', import.meta.url), 'utf8');
   assert.match(html, /<html[^>]+dir="rtl"/);
-  for (const id of ['st-cache-read', 'st-cache-write', 'st-reasoning', 'st-cache-rate', 'st-savings', 'st-session-cost', 'st-day-cost', 'st-top-sources', 'st-attempts', 'st-waste', 'st-retry-state']) {
+  for (const id of ['st-cache-read', 'st-cache-write', 'st-reasoning', 'st-cache-rate', 'st-savings', 'st-reserved-capacity', 'st-actual-request-total', 'st-session-cost', 'st-day-cost', 'st-top-sources', 'st-attempts', 'st-waste', 'st-retry-state']) {
     assert.ok(html.includes(`id="${id}"`), id);
   }
   assert.match(renderer, /return u\.input \+ u\.output/);

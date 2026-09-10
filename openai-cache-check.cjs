@@ -18,7 +18,9 @@ async function main() {
   }
   const apiKey = safeStorage.decryptString(Buffer.from(config.openaiKeyEnc, 'base64'));
   const stableSystem = `أنت مدقق اقتصادي. أجب بكلمة OK فقط.\n${'تعليمة ثابتة للاختبار. '.repeat(500)}`;
-  const promptCacheKey = `satr:${stableHash('local')}:${stableHash('token-economy-check')}:${stableHash('gpt-5.6-sol-medium')}:${stableHash('simple')}:v2`;
+  // مفتاح جديد لكل تشغيل يثبت دورة الكتابة ثم القراءة، مع بقائه ثابتًا بين الطلبين.
+  const runId = `${Date.now()}-${process.pid}`;
+  const promptCacheKey = `satr:${stableHash('local')}:${stableHash(`token-economy-check-${runId}`)}:${stableHash('gpt-5.6-sol-medium')}:${stableHash('simple')}:v2`;
   const results = [];
   for (const suffix of ['A', 'B']) {
     const response = await fetch('https://api.openai.com/v1/responses', {
@@ -27,7 +29,8 @@ async function main() {
       body: JSON.stringify({
         model: 'gpt-5.6-sol', instructions: stableSystem, max_output_tokens: 16,
         reasoning: { effort: 'medium' }, store: false,
-        prompt_cache_key: promptCacheKey, prompt_cache_retention: '24h',
+        prompt_cache_key: promptCacheKey,
+        prompt_cache_options: { mode: 'implicit', ttl: '30m' },
         input: [{ role: 'user', content: `تحقق ${suffix}` }],
       }),
     });

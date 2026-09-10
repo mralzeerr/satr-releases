@@ -47,5 +47,7 @@ export function calculateUsageCost(raw, model) {
     usage.output * pricing.output
   ) / 1_000_000;
   const noCacheCost = (usage.input * pricing.input + usage.output * pricing.output) / 1_000_000;
-  return { usage, cost, savings: Math.max(0, noCacheCost - cost), pricing };
+  // قد تكون كتابة الكاش أغلى من الإدخال غير المخزن في طلبها الأول؛ نحتفظ بالقيمة
+  // السالبة حتى يكون التجميع عبر الطلبات صافيًا ماليًا حقيقيًا من usage الفعلي.
+  return { usage, cost, savings: noCacheCost - cost, pricing };
 }

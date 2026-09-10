@@ -643,9 +643,12 @@ function anthropicBodyToResponses(body) {
   };
   if (body.promptCache?.prompt_cache_key) {
     out.prompt_cache_key = body.promptCache.prompt_cache_key;
-    // الاسم المدعوم حاليًا في Responses API هو prompt_cache_retention؛
-    // لا نرسل prompt_cache_options غير الموثق حتى لا يرفض الخادم الطلب.
-    out.prompt_cache_retention = body.promptCache.prompt_cache_retention || '24h';
+    if (body.promptCache.prompt_cache_options) {
+      out.prompt_cache_options = body.promptCache.prompt_cache_options;
+    } else if (body.promptCache.prompt_cache_retention) {
+      // توافق خلفي للنماذج الأقدم فقط؛ GPT-5.6 يستخدم prompt_cache_options.
+      out.prompt_cache_retention = body.promptCache.prompt_cache_retention;
+    }
   }
   if (body.tools?.length) {
     out.tools = body.tools.map((t) => ({
